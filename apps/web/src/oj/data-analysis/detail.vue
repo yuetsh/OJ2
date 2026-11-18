@@ -351,7 +351,7 @@ onMounted(load)
 
 .title {
   margin: 0;
-  font-size: 28px;
+  font-size: var(--oj-fs-title);
   line-height: 1.3;
 }
 

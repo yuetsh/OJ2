@@ -475,7 +475,7 @@ onMounted(load)
 .head {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 10px;
 }
 
 .back {
@@ -483,12 +483,15 @@ onMounted(load)
   align-items: center;
   gap: 2px;
   font-size: 13px;
+  color: var(--oj-link);
+  text-decoration: none;
   align-self: flex-start;
 }
 
 .title {
   margin: 0;
-  font-size: 22px;
+  font-size: var(--oj-fs-title);
+  line-height: 1.3;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -929,6 +932,12 @@ mark {
   }
   .addRow {
     flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 600px) {
+  .title {
+    font-size: 22px;
   }
 }
 </style>

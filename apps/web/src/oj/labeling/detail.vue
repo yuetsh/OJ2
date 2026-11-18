@@ -133,20 +133,22 @@ onMounted(load)
     <n-empty v-if="notFound" description="这一节不存在" />
     <n-spin v-else-if="!detail" size="small" />
     <template v-else>
-      <router-link :to="{ name: 'labelings' }" class="back"><Icon icon="ph:caret-left-bold" />数据标注</router-link>
-      <h1 class="title">
-        <span
-          ><template v-for="(p, i) in title.pieces" :key="i"
-            ><span
-              v-if="p.label"
-              class="titleMark"
-              :style="{ background: labelColor(detail.labels, p.label, isDark).bg, color: labelColor(detail.labels, p.label, isDark).fg }"
-              >{{ p.text }}</span
-            ><template v-else>{{ p.text }}</template></template
-          ></span
-        >
-        <n-tag v-if="!detail.isPublic" size="small" :bordered="false" type="warning">没公开</n-tag>
-      </h1>
+      <header class="head">
+        <router-link :to="{ name: 'labelings' }" class="back"><Icon icon="ph:caret-left-bold" />数据标注</router-link>
+        <h1 class="title">
+          <span
+            ><template v-for="(p, i) in title.pieces" :key="i"
+              ><span
+                v-if="p.label"
+                class="titleMark"
+                :style="{ background: labelColor(detail.labels, p.label, isDark).bg, color: labelColor(detail.labels, p.label, isDark).fg }"
+                >{{ p.text }}</span
+              ><template v-else>{{ p.text }}</template></template
+            ></span
+          >
+          <n-tag v-if="!detail.isPublic" size="small" :bordered="false" type="warning">没公开</n-tag>
+        </h1>
+      </header>
 
       <div v-if="marking && title.missing" class="legend">
         <span v-for="label in detail.labels" :key="label" class="legendItem"
@@ -271,11 +273,17 @@ onMounted(load)
   min-width: 0;
 }
 
+.head {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 .back {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  font-size: 15px;
+  font-size: 13px;
   color: var(--oj-link);
   text-decoration: none;
   align-self: flex-start;
@@ -283,8 +291,8 @@ onMounted(load)
 
 .title {
   margin: 0;
-  font-size: 20px;
-  line-height: 1.4;
+  font-size: var(--oj-fs-title);
+  line-height: 1.3;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -532,5 +540,11 @@ onMounted(load)
   font-size: 15px;
   line-height: 1.6;
   color: v-bind('theme.textColor3');
+}
+
+@media (max-width: 600px) {
+  .title {
+    font-size: 22px;
+  }
 }
 </style>
