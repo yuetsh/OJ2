@@ -207,6 +207,20 @@ h2 {
   overflow: hidden;
 }
 
+/* 公告一多列表就比一屏长：电脑上让它钉在视口里、自己滚，翻旧公告时右边的全文不跟着滑走；
+   全文比一屏长时是整页滚，列表也还留在原地。
+   高度按「没往下滚时刚好放进一屏」算：列表上沿在 138px（顶栏 + 留白 + 标题行 + 间距），
+   底下再留 16px —— 按 100vh 算的话最后几条压在屏幕外，列表又不把滚轮让给页面，就永远看不到 */
+@media (min-width: 769px) {
+  .list {
+    position: sticky;
+    top: 16px;
+    max-height: calc(100vh - 156px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
 .item {
   display: flex;
   flex-direction: column;
