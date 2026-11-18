@@ -156,13 +156,13 @@ onMounted(load)
         >
       </div>
 
+      <Markdown v-if="detail.description.trim() && current?.index === 1" :content="detail.description" class="desc" />
+
       <div v-if="userStore.isTeacherOrAbove" class="teacherBar">
         <n-button v-if="detail.canReset && (detail.passedCount || result)" @click="reset">重来</n-button>
         <n-button @click="router.push({ name: 'labeling progress', params: { labelingID } })">看全班</n-button>
         <n-button @click="router.push({ name: 'admin labeling edit', params: { labelingID } })">编辑</n-button>
       </div>
-
-      <Markdown v-if="detail.description.trim() && current?.index === 1" :content="detail.description" class="desc" />
 
       <n-empty v-if="!detail.total" description="这一节还没有数据" />
 
