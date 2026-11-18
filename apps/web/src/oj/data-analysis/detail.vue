@@ -215,7 +215,7 @@ onMounted(load)
           <h1 class="title">{{ dataAnalysis.title }}</h1>
           <n-tag v-if="!dataAnalysis.isPublic" size="small" :bordered="false">没公开</n-tag>
           <template v-if="userStore.isTeacherOrAbove">
-            <n-button size="small" @click="$router.push({ name: 'data analysis progress', params: { dataAnalysisID } })">全班进度</n-button>
+            <n-button size="small" @click="$router.push({ name: 'data analysis progress', params: { dataAnalysisID } })">看全班</n-button>
             <n-button size="small" @click="$router.push({ name: 'admin data analysis edit', params: { dataAnalysisID } })">编辑</n-button>
           </template>
           <span class="grow"></span>

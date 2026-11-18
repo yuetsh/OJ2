@@ -297,7 +297,7 @@ dataAnalysisRoutes.get('/data-analyses/:id/assets/:assetId/file', requireAuth, a
   })
 })
 
-// ---------------------------------------------------------------- 老师：全班进度（画布 DataAnalysisProgress）
+// ---------------------------------------------------------------- 老师：全班情况（画布 DataAnalysisProgress）
 
 /**
  * 一个班在这一节上的进度。不指定班：先看做过这一节的班里人最多的，没人做过就猜正在上课的班。

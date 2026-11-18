@@ -507,7 +507,7 @@ onMounted(load)
         <n-button type="primary" :loading="saving" :disabled="!dirty" @click="save">保存</n-button>
         <n-text depth="3" class="small">{{ dirty ? '有改动还没保存' : '都存好了' }}</n-text>
         <span class="grow"></span>
-        <n-button @click="$router.push({ name: 'data analysis progress', params: { dataAnalysisID } })">看全班进度</n-button>
+        <n-button @click="$router.push({ name: 'data analysis progress', params: { dataAnalysisID } })">看全班</n-button>
       </div>
     </div>
 

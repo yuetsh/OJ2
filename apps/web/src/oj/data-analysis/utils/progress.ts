@@ -1,7 +1,7 @@
 import type { DataAnalysisProgress } from '@oj2/contract'
 
 /**
- * 全班进度的分组（画布 DataAnalysisProgress）：按「卡在第几步」分组，同一步再按没过的原因细分。
+ * 全班情况的分组（画布 DataAnalysisProgress）：按「卡在第几步」分组，同一步再按没过的原因细分。
  * 老师上课想知道的是「大部分人卡在哪、要不要停下来统一讲」，不是一张学生 × 步骤的大表。
  *
  * 「卡在第几步」= 学生动过手的最后一步：那一步没过就卡在那一步；过了就卡在下一步（还没运行过）。

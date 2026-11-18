@@ -137,7 +137,7 @@ const columns: DataTableColumn<AdminDataAnalysisListItem>[] = [
     render: (row) =>
       h('div', { style: 'display: flex; gap: 8px' }, [
         h(NButton, { size: 'small', onClick: () => router.push({ name: 'admin data analysis edit', params: { dataAnalysisID: row.id } }) }, () => '编辑'),
-        h(NButton, { size: 'small', onClick: () => router.push({ name: 'data analysis progress', params: { dataAnalysisID: row.id } }) }, () => '全班进度'),
+        h(NButton, { size: 'small', onClick: () => router.push({ name: 'data analysis progress', params: { dataAnalysisID: row.id } }) }, () => '全班情况'),
         h(NButton, { size: 'small', type: 'error', ghost: true, onClick: () => remove(row) }, () => '删除'),
       ]),
   },

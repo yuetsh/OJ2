@@ -232,7 +232,7 @@ export const dataAnalysisStepRunResponseSchema = dataAnalysisRunResultSchema.ext
   referenceCode: z.string().nullable(),
 })
 
-// ---------------------------------------------------------------- 老师：全班进度（画布 DataAnalysisProgress）
+// ---------------------------------------------------------------- 老师：全班情况（画布 DataAnalysisProgress）
 
 export const dataAnalysisProgressCellSchema = z.object({
   passed: z.boolean(),

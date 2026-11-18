@@ -162,7 +162,7 @@ onMounted(async () => {
       <router-link :to="{ name: 'data analysis', params: { dataAnalysisID } }" class="back">
         <Icon icon="ph:caret-left-bold" />{{ dataAnalysis?.title ?? '这一节' }}
       </router-link>
-      <h1 class="title">全班进度</h1>
+      <h1 class="title">全班情况</h1>
       <span class="grow"></span>
       <label class="classPick">
         <span class="sec">班级</span>
