@@ -30,7 +30,7 @@ onMounted(async () => {
         class="row"
       >
         <span class="name">{{ dataAnalysis.title }}</span>
-        <n-tag v-if="!dataAnalysis.isPublic" size="small" :bordered="false">没公开</n-tag>
+        <n-tag v-if="!dataAnalysis.isPublic" size="small" :bordered="false" type="warning">没公开</n-tag>
         <span class="grow"></span>
         <span class="dots" aria-hidden="true">
           <span v-for="i in dataAnalysis.stepCount" :key="i" class="dot" :class="{ on: i <= dataAnalysis.passedCount }"></span>
@@ -38,7 +38,7 @@ onMounted(async () => {
         <span class="count">
           <template v-if="dataAnalysis.passedCount === dataAnalysis.stepCount && dataAnalysis.stepCount">全做对了</template>
           <template v-else-if="dataAnalysis.passedCount">做对 {{ dataAnalysis.passedCount }} / {{ dataAnalysis.stepCount }} 步</template>
-          <template v-else>{{ dataAnalysis.stepCount }} 步</template>
+          <template v-else>还没开始</template>
         </span>
       </router-link>
     </div>

@@ -213,7 +213,7 @@ onMounted(load)
         <router-link :to="{ name: 'data analyses' }" class="back"><Icon icon="ph:caret-left-bold" />数据分析</router-link>
         <div class="titleRow">
           <h1 class="title">{{ dataAnalysis.title }}</h1>
-          <n-tag v-if="!dataAnalysis.isPublic" size="small" :bordered="false">没公开</n-tag>
+          <n-tag v-if="!dataAnalysis.isPublic" size="small" :bordered="false" type="warning">没公开</n-tag>
           <span class="grow"></span>
           <span class="progress">
             <span v-for="(s, i) in steps" :key="s.id" class="pdot" :class="{ done: s.passed, cur: i === currentIndex }" :title="`第 ${i + 1} 步`"></span>
