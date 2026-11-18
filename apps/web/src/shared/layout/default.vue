@@ -39,7 +39,10 @@ watch(
         <Header />
       </div>
     </n-layout-header>
-    <n-layout-content style="flex: 1 0 auto" content-style="padding: 16px; overflow-x: initial; max-width: 2000px; margin: 0 auto;">
+    <!-- overflow 用 clip 盖掉 Naive 给的 hidden：hidden 会让它自己变成滚动容器，页面里的
+         position: sticky 全都认它当参照、而它从不滚，于是一个都钉不住（公告列表、
+         数据分析进度的学生详情、手机上提交列表的按天分隔行）。clip 照样裁掉溢出，但不算滚动容器 -->
+    <n-layout-content style="flex: 1 0 auto; overflow: clip" content-style="padding: 16px; overflow-x: initial; max-width: 2000px; margin: 0 auto;">
       <router-view></router-view>
     </n-layout-content>
     <Login />
