@@ -40,6 +40,7 @@ import {
  */
 const props = defineProps<{ dataAnalysisID: string }>()
 
+const router = useRouter()
 const message = useMessage()
 const dialog = useDialog()
 const theme = useThemeVars()
@@ -120,11 +121,19 @@ async function save() {
     dataAnalysis.value = saved
     baseline = snapshot()
     message.success('存好了')
+    return true
   } catch (err) {
     message.error(errorMessage(err, '没存上'))
+    return false
   } finally {
     saving.value = false
   }
+}
+
+/** 试做 / 看全班要的是存好的内容：有改动先存 */
+async function go(name: 'data analysis' | 'data analysis progress') {
+  if (dirty.value && !(await save())) return
+  router.push({ name, params: { dataAnalysisID: props.dataAnalysisID } })
 }
 
 onBeforeRouteLeave(() => {
@@ -507,7 +516,8 @@ onMounted(load)
         <n-button type="primary" :loading="saving" :disabled="!dirty" @click="save">保存</n-button>
         <n-text depth="3" class="small">{{ dirty ? '有改动还没保存' : '都存好了' }}</n-text>
         <span class="grow"></span>
-        <n-button @click="$router.push({ name: 'data analysis progress', params: { dataAnalysisID } })">看全班</n-button>
+        <n-button @click="go('data analysis')">试做</n-button>
+        <n-button @click="go('data analysis progress')">看全班</n-button>
       </div>
     </div>
 
@@ -740,7 +750,7 @@ onMounted(load)
 }
 
 .ok {
-  color: v-bind('theme.primaryColorPressed');
+  color: v-bind('theme.primaryColor');
 }
 
 .bad {
