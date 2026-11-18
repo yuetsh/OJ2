@@ -1,6 +1,19 @@
 <template>
+  <!-- 题目列表翻页那一行里：只露「已备案」三个字，悬停看全（用户定的）。
+       注意：按备案规定 ICP 号应在首页底部直接可见，这里是用户知情后的取舍 -->
+  <n-popover v-if="inline" trigger="hover" placement="top-start">
+    <template #trigger>
+      <span class="beian-compact">已备案</span>
+    </template>
+    <n-flex vertical align="start" :size="4">
+      <n-text>{{ copyrightText }}</n-text>
+      <n-button text @click="goCC">CC BY-NC 4.0</n-button>
+      <n-button text @click="goICP">浙ICP备2023044109号-1</n-button>
+      <n-button text @click="goPublicSecurity"> 浙公网安备33100402331786号 </n-button>
+    </n-flex>
+  </n-popover>
   <n-flex
-    v-if="route.name === 'home'"
+    v-else-if="route.name === 'home' && !mergedIntoList"
     justify="center"
     align="center"
     :size="isMobile ? 4 : 'medium'"
@@ -19,11 +32,20 @@
   </n-flex>
 </template>
 <script lang="ts" setup>
+import { useThemeVars } from 'naive-ui'
 import { useBreakpoints } from 'shared/composables/breakpoints'
+import { useHomeShowsPersonal } from 'shared/composables/homeView'
 import { zonedYear } from 'utils/functions'
 
+/** inline：放进题目列表翻页那一行的左边（电脑上没登录的首页），不是布局底下那条 */
+const { inline = false } = defineProps<{ inline?: boolean }>()
+
+const theme = useThemeVars()
 const route = useRoute()
-const { isMobile } = useBreakpoints()
+const { isMobile, isDesktop } = useBreakpoints()
+const showsPersonal = useHomeShowsPersonal()
+// 电脑上没登录的首页是题目列表，页脚已经并进它翻页那一行（list.vue），这里就不再出一条
+const mergedIntoList = computed(() => isDesktop.value && !showsPersonal.value)
 // 版权与备案只在首页出现：其余页面都是干活的地方，页脚只占地方
 
 // 版权年份也走东八区：站内不留任何一处按浏览器时区取时间部件的代码，
@@ -44,10 +66,15 @@ function goPublicSecurity() {
 }
 </script>
 <style scoped>
-/* 高度定死：没登录的首页（题目列表）按「一屏减掉页脚」排，页脚多出零点几像素整页就又能滚了 */
 .beian {
-  height: 22px;
   margin: 12px 0;
+}
+
+.beian-compact {
+  font-size: 13px;
+  cursor: default;
+  color: v-bind('theme.textColor3');
+  white-space: nowrap;
 }
 
 .beian--mobile {

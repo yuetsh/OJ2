@@ -13,6 +13,7 @@ import type { ProblemRow } from 'utils/types'
 import { getProblemTagList } from 'shared/api'
 import Hitokoto from 'shared/components/Hitokoto.vue'
 import Pagination from 'shared/components/Pagination.vue'
+import Beian from 'shared/components/Beian.vue'
 import { useBreakpoints } from 'shared/composables/breakpoints'
 import { usePagination } from 'shared/composables/pagination'
 import { useAuthModalStore } from 'shared/store/authModal'
@@ -54,8 +55,8 @@ const TYPES: ProblemTypeFilter[] = ['sql', 'reference', 'flowchart', 'ast']
 const START_TAG = '输出入门'
 
 const router = useRouter()
-// 没登录的首页就是这张列表，底下还挂着备案页脚（只在首页出现）：一屏得给它让出位置，
-// 不然整页多出页脚那一截能滚，和表格自己的滚动条叠成两条
+// 没登录的首页就是这张列表：备案页脚并进翻页那一行的左边。放在布局底下的话
+// 整页比一屏多出一截，和表格自己的滚动条叠成两条
 const route = useRoute()
 const onHome = computed(() => route.name === 'home')
 const userStore = useUserStore()
@@ -390,7 +391,7 @@ const gridColumns = computed(() => (showStatus.value ? '40px 72px minmax(0, 1fr)
 </script>
 
 <template>
-  <div class="page" :class="{ mobile: isMobile, 'on-home': onHome }">
+  <div class="page" :class="{ mobile: isMobile }">
     <!-- ================= 桌面 ================= -->
     <div v-if="isDesktop" class="split">
       <TagNav :tags="tags" :selected="query.tag" :all-count="allCount" :progress="mine?.byTag ?? null" @select="selectTag" />
@@ -535,6 +536,7 @@ const gridColumns = computed(() => (showStatus.value ? '40px 72px minmax(0, 1fr)
           </div>
           <!-- Pagination 根上自带 width: 100%，内边距得加在外面一层，不然右边溢出被截掉 -->
           <div class="pager">
+            <div v-if="onHome" class="pager-beian"><Beian inline /></div>
             <Pagination :total="total" v-model:limit="query.limit" v-model:page="query.page" />
           </div>
         </div>
@@ -656,11 +658,6 @@ const gridColumns = computed(() => (showStatus.value ? '40px 72px minmax(0, 1fr)
   flex-direction: column;
   background: v-bind('theme.cardColor');
   color: v-bind('theme.textColor1');
-}
-
-.page.on-home {
-  /* 备案页脚：一行 22px + 上下各 12px（见 Beian.vue） */
-  height: calc(100vh - 56px - 46px);
 }
 
 .page.mobile {
@@ -1076,11 +1073,28 @@ const gridColumns = computed(() => (showStatus.value ? '40px 72px minmax(0, 1fr)
 .pager {
   flex: none;
   padding: 0 24px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 24px;
   border-top: 1px solid v-bind('theme.dividerColor');
 }
 
 .pager :deep(.margin) {
   margin: 10px 0;
+}
+
+/* 备案在左、翻页在右；窗口窄放不下时备案折到翻页下面一行 */
+.pager-beian {
+  flex: none;
+  min-height: 54px;
+  display: flex;
+  align-items: center;
+}
+
+.pager :deep(.n-pagination) {
+  flex: 1;
+  width: auto;
 }
 
 .empty {
