@@ -54,6 +54,10 @@ const TYPES: ProblemTypeFilter[] = ['sql', 'reference', 'flowchart', 'ast']
 const START_TAG = '输出入门'
 
 const router = useRouter()
+// 没登录的首页就是这张列表，底下还挂着备案页脚（只在首页出现）：一屏得给它让出位置，
+// 不然整页多出页脚那一截能滚，和表格自己的滚动条叠成两条
+const route = useRoute()
+const onHome = computed(() => route.name === 'home')
 const userStore = useUserStore()
 const authStore = useAuthModalStore()
 const theme = useThemeVars()
@@ -386,7 +390,7 @@ const gridColumns = computed(() => (showStatus.value ? '40px 72px minmax(0, 1fr)
 </script>
 
 <template>
-  <div class="page" :class="{ mobile: isMobile }">
+  <div class="page" :class="{ mobile: isMobile, 'on-home': onHome }">
     <!-- ================= 桌面 ================= -->
     <div v-if="isDesktop" class="split">
       <TagNav :tags="tags" :selected="query.tag" :all-count="allCount" :progress="mine?.byTag ?? null" @select="selectTag" />
@@ -652,6 +656,11 @@ const gridColumns = computed(() => (showStatus.value ? '40px 72px minmax(0, 1fr)
   flex-direction: column;
   background: v-bind('theme.cardColor');
   color: v-bind('theme.textColor1');
+}
+
+.page.on-home {
+  /* 备案页脚：一行 22px + 上下各 12px（见 Beian.vue） */
+  height: calc(100vh - 56px - 46px);
 }
 
 .page.mobile {

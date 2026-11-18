@@ -44,7 +44,9 @@ function goPublicSecurity() {
 }
 </script>
 <style scoped>
+/* 高度定死：没登录的首页（题目列表）按「一屏减掉页脚」排，页脚多出零点几像素整页就又能滚了 */
 .beian {
+  height: 22px;
   margin: 12px 0;
 }
 
