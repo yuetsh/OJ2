@@ -214,10 +214,6 @@ onMounted(load)
         <div class="titleRow">
           <h1 class="title">{{ dataAnalysis.title }}</h1>
           <n-tag v-if="!dataAnalysis.isPublic" size="small" :bordered="false">没公开</n-tag>
-          <template v-if="userStore.isTeacherOrAbove">
-            <n-button size="small" @click="$router.push({ name: 'data analysis progress', params: { dataAnalysisID } })">看全班</n-button>
-            <n-button size="small" @click="$router.push({ name: 'admin data analysis edit', params: { dataAnalysisID } })">编辑</n-button>
-          </template>
           <span class="grow"></span>
           <span class="progress">
             <span v-for="(s, i) in steps" :key="s.id" class="pdot" :class="{ done: s.passed, cur: i === currentIndex }" :title="`第 ${i + 1} 步`"></span>
@@ -226,6 +222,11 @@ onMounted(load)
         </div>
         <Markdown v-if="dataAnalysis.description.trim()" :content="dataAnalysis.description" class="intro" />
       </header>
+
+      <div v-if="userStore.isTeacherOrAbove" class="teacherBar">
+        <n-button @click="$router.push({ name: 'data analysis progress', params: { dataAnalysisID } })">看全班</n-button>
+        <n-button @click="$router.push({ name: 'admin data analysis edit', params: { dataAnalysisID } })">编辑</n-button>
+      </div>
 
       <!-- 素材 -->
       <section v-for="asset in dataAnalysis.assets" :key="asset.id" class="asset">
@@ -340,6 +341,11 @@ onMounted(load)
   color: var(--oj-link);
   text-decoration: none;
   align-self: flex-start;
+}
+
+.teacherBar {
+  display: flex;
+  gap: 10px;
 }
 
 .titleRow {

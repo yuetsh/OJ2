@@ -333,10 +333,6 @@ onMounted(load)
   gap: 10px;
 }
 
-.teacherBar > * {
-  flex: 1 1 0;
-}
-
 .card {
   border: 1px solid v-bind('theme.borderColor');
   border-radius: 10px;

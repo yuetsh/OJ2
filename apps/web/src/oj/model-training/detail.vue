@@ -503,7 +503,7 @@ onMounted(load)
 
 .teacherBar {
   display: flex;
-  gap: 8px;
+  gap: 10px;
 }
 
 .card {
