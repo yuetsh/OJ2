@@ -14,6 +14,7 @@ import { getProblemTagList } from 'shared/api'
 import Hitokoto from 'shared/components/Hitokoto.vue'
 import Pagination from 'shared/components/Pagination.vue'
 import Beian from 'shared/components/Beian.vue'
+import { useHomeShowsPersonal } from 'shared/composables/homeView'
 import { useBreakpoints } from 'shared/composables/breakpoints'
 import { usePagination } from 'shared/composables/pagination'
 import { useAuthModalStore } from 'shared/store/authModal'
@@ -55,10 +56,9 @@ const TYPES: ProblemTypeFilter[] = ['sql', 'reference', 'flowchart', 'ast']
 const START_TAG = '输出入门'
 
 const router = useRouter()
-// 没登录的首页就是这张列表：备案页脚并进翻页那一行的左边。放在布局底下的话
-// 整页比一屏多出一截，和表格自己的滚动条叠成两条
-const route = useRoute()
-const onHome = computed(() => route.name === 'home')
+// 没登录时（首页就是这张列表，/problem 也一样）备案页脚并进翻页那一行的左边。放在布局底下的话
+// 整页比一屏多出一截，和表格自己的滚动条叠成两条。登录后的 /problem 不出备案
+const showsPersonal = useHomeShowsPersonal()
 const userStore = useUserStore()
 const authStore = useAuthModalStore()
 const theme = useThemeVars()
@@ -536,7 +536,7 @@ const gridColumns = computed(() => (showStatus.value ? '40px 72px minmax(0, 1fr)
           </div>
           <!-- Pagination 根上自带 width: 100%，内边距得加在外面一层，不然右边溢出被截掉 -->
           <div class="pager">
-            <div v-if="onHome" class="pager-beian"><Beian inline /></div>
+            <div v-if="!showsPersonal" class="pager-beian"><Beian inline /></div>
             <Pagination :total="total" v-model:limit="query.limit" v-model:page="query.page" />
           </div>
         </div>
