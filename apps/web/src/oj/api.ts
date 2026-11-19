@@ -10,16 +10,13 @@ import type {
   SaveDataAnalysisCodeRequest,
   SubmitDataAnalysisOpenRequest,
   ChallengeList,
-  ClassLessonRequest,
   ContestPasswordRequest,
   CreateFlowchartRequest,
   CreateSubmissionRequest,
   FormatCodeRequest,
-  JoinProblemSetRequest,
   MascotJournal,
   MascotVisit,
   RankHiddenRequest,
-  SetReactionRequest,
   UpdateProfileRequest,
 } from '@oj2/contract'
 import {
@@ -34,12 +31,6 @@ import {
   type ContestScoreboard,
   type FormatCodeResponse,
   type ProfileOverview,
-  type TutorialSummary,
-  type Tutorial,
-  type ClassToday,
-  type LastVisit,
-  type TaskBoard,
-  type ClassLesson,
   type KnowledgeMap,
   type ClassBattleItem,
   type ClassDetail,
@@ -60,13 +51,6 @@ import {
   type FlowchartScores,
   type FlowchartList,
   type FlowchartSubmission,
-  type ProblemSet,
-  type ProblemSetClassView,
-  type ProblemSetList,
-  type ProblemSetLock,
-  type ProblemSetProblem,
-  type UnfinishedProblemSet,
-  type UserBadge,
   type FlowchartStatistics,
   type SubmissionStatistics,
   type SubmissionLessons,
@@ -79,20 +63,7 @@ import api, { call, endpointUrl } from 'utils/api'
 import { authFetch } from 'utils/auth'
 import { contract } from 'utils/contract'
 import { toProblemRow } from 'utils/transforms'
-import type {
-  Announcement,
-  AnnouncementListItem,
-  Profile,
-  SubmissionListItem,
-  Exercise,
-  ProblemDetail,
-  ReactionKey,
-  ReactionState,
-  Submission,
-  SubmissionListPayload,
-  SubmitCodePayload,
-  TutorialProgress,
-} from 'utils/types'
+import type { Profile, SubmissionListItem, Exercise, ProblemDetail, ReactionKey, Submission, SubmissionListPayload, SubmitCodePayload } from 'utils/types'
 
 /**
  * 题目详情 / 提交详情的 schema 按需加载，和请求并行发出。静态 import 会把 zod
@@ -267,12 +238,12 @@ export function getWeeklyRank(scope: 'global' | 'class') {
 
 /** 课堂任务（老师）。不给班级时后端猜最近两小时在交题的那个班 */
 export function getTaskBoard(className?: string) {
-  return api.get<TaskBoard>('task/board', { params: { className } })
+  return call('GET /task/board', { query: { className } })
 }
 
 /** 这个班「这节课」的题（提交列表那颗按钮用）。不传班级就猜正在上课的班，和任务页一样 */
 export function getClassLesson(className?: string) {
-  return api.get<ClassLesson>('task/lesson', { params: { className } })
+  return call('GET /task/lesson', { query: { className } })
 }
 
 /**
@@ -280,13 +251,15 @@ export function getClassLesson(className?: string) {
  * （一个班一天可以上几节内容不同的课），否则改那一节
  */
 export function setClassLesson(className: string, problemDisplayIds: string[], language: LessonLanguage | null, mode: LessonMode, lessonId: number | null) {
-  return api.put<null>('task/lesson', {
-    className,
-    problemDisplayIds,
-    language,
-    mode,
-    ...(lessonId === null ? { newLesson: true } : { lessonId }),
-  } satisfies ClassLessonRequest)
+  return call('PUT /task/lesson', {
+    body: {
+      className,
+      problemDisplayIds,
+      language,
+      mode,
+      ...(lessonId === null ? { newLesson: true } : { lessonId }),
+    },
+  })
 }
 
 /** 我的知识点地图（只有自己的，不能查别人） */
@@ -296,12 +269,12 @@ export function getKnowledgeMap() {
 
 /** 老师首页「今天的课」：今天在上课的每个班 */
 export function getClassToday() {
-  return api.get<ClassToday>('task/today')
+  return call('GET /task/today')
 }
 
 /** 首页「上次来」卡：上次登录到这次登录之间交过什么、哪道还没做对 */
 export function getLastVisit() {
-  return api.get<LastVisit>('me/last-visit')
+  return call('GET /me/last-visit')
 }
 
 /** 班级 PK：不给班就用自己的班（老师用默认的班），只给一个班就配一个同年级的对手 */
@@ -365,23 +338,19 @@ export function updateProfile(data: { mood?: string }) {
 }
 
 export function getAnnouncementList(offset = 0, limit = 10) {
-  return api.get<{ results: AnnouncementListItem[]; total: number }>('announcements', {
-    params: { limit, offset },
-  })
+  return call('GET /announcements', { query: { limit, offset } })
 }
 
 export function getAnnouncement(id: number) {
-  return api.get<Announcement>(`announcements/${id}`)
+  return call('GET /announcements/:id', { path: { id } })
 }
 
 export function getReaction(problemID: number) {
-  return api.get<ReactionState>(`problems/${problemID}/reaction`)
+  return call('GET /problems/:id/reaction', { path: { id: problemID } })
 }
 
 export function setReaction(problemID: number, type: ReactionKey) {
-  return api.post<ReactionState>(`problems/${problemID}/reaction`, {
-    type,
-  } satisfies SetReactionRequest)
+  return call('POST /problems/:id/reaction', { path: { id: problemID }, body: { type } })
 }
 
 /** 个人主页那一页的数据：做对的题、四个时间、本班第几、成就，本人和老师多拿知识点和没做对的题 */
@@ -405,11 +374,11 @@ export function resetAvatar() {
 }
 
 export function getTutorial(id: number) {
-  return api.get<Tutorial>(`tutorials/${id}`)
+  return call('GET /tutorials/:id', { path: { id } })
 }
 
 export function getTutorials(type: 'python' | 'c') {
-  return api.get<TutorialSummary[]>('tutorials', { params: { type } })
+  return call('GET /tutorials', { query: { type } })
 }
 
 /** 智能分析整页的数据。username 只有老师传才生效，学生传了也只会拿到自己 */
@@ -497,44 +466,46 @@ export function getFlowchartScores(problemId: number) {
 // ==================== 专题相关API ====================
 
 export function getProblemSetList(offset = 0, limit = 10, keyword = '') {
-  return api.get<ProblemSetList>('problem-sets', { params: { offset, limit, keyword } })
+  return call('GET /problem-sets', { query: { offset, limit, keyword } })
 }
 
 export function getProblemSetDetail(id: number) {
-  return api.get<ProblemSet>(`problem-sets/${id}`)
+  return call('GET /problem-sets/:id', { path: { id } })
 }
 
 export function getProblemSetProblems(problemSetId: number) {
-  return api.get<ProblemSetProblem[]>(`problem-sets/${problemSetId}/problems`)
+  return call('GET /problem-sets/:id/problems', { path: { id: problemSetId } })
 }
 
 /** 首页「没做完的专题」：最多三个，最近碰过的在前 */
 export function getUnfinishedProblemSets() {
-  return api.get<UnfinishedProblemSet[]>('problem-sets/unfinished')
+  return call('GET /problem-sets/unfinished')
 }
 
 export function joinProblemSet(problemSetId: number) {
-  return api.post('problem-set-progress', { problemSetId } satisfies JoinProblemSetRequest)
+  return call('POST /problem-set-progress', { body: { problemSetId } })
 }
 
 export function getUserBadges(username?: string) {
-  return api.get<UserBadge[]>(`users/${encodeURIComponent(username ?? 'me')}/badges`)
+  return call('GET /users/:username/badges', { path: { username: username ?? 'me' } })
 }
 
 /** 老师看某个班在专题里的情况；不传班级就看服务端推断的那个班 */
 export function getProblemSetClassView(problemSetId: number, className = '') {
-  return api.get<ProblemSetClassView>(`problem-sets/${problemSetId}/class-view`, {
-    params: className ? { className } : {},
-  })
+  return call('GET /problem-sets/:id/class-view', { path: { id: problemSetId }, query: { className } })
 }
 
 /** 这道题以前的代码为什么藏着：落在哪些正在布置的专题里。传主键或题号都行 */
 export function getProblemSetLocks(problem: { id: number } | { displayId: string }) {
-  return api.get<ProblemSetLock[]>('problem-sets/locks', {
-    params: 'id' in problem ? { problemId: problem.id } : { problemDisplayId: problem.displayId },
+  return call('GET /problem-sets/locks', {
+    query: 'id' in problem ? { problemId: problem.id } : { problemDisplayId: problem.displayId },
   })
 }
 
+/**
+ * 不走 call：前端的 Exercise 按题型把 `data` 收窄成了判别联合（utils/types.ts），
+ * 契约里是 Record<string, unknown>，接口表的返回类型给不了组件要的那个
+ */
 export function getExercises(tutorialId: number): Promise<Exercise[]> {
   return api.get<Exercise[]>(`tutorials/${tutorialId}/exercises`)
 }
@@ -559,7 +530,7 @@ export function reportExerciseAttempt(exerciseId: number, payload: { correct: bo
 }
 
 export function getLearnProgress(type: 'python' | 'c') {
-  return api.get<TutorialProgress[]>('learn/progress', { params: { type } })
+  return call('GET /learn/progress', { query: { type } })
 }
 
 /**

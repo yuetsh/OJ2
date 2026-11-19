@@ -1,12 +1,4 @@
-import {
-  STUDENT_ROLES,
-  classLessonRequestSchema,
-  type ClassToday,
-  type TaskBoard,
-  type TaskBoardStudent,
-  type ClassLesson,
-  type StatisticInfo,
-} from '@oj2/contract'
+import { STUDENT_ROLES, classLessonRequestSchema, type TaskBoardStudent, type StatisticInfo } from '@oj2/contract'
 import { and, desc, eq, gte, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 
@@ -15,7 +7,8 @@ import { seenToday } from '../auth/presence'
 import { presenceOf } from '../collab/state'
 import { db, schema } from '../db'
 import { challengeSuccessesOf } from '../services/challenge'
-import { failure, parseBody, success } from '../http'
+import { endpoints } from '../endpoint'
+import { failure, parseBody } from '../http'
 import { isAccepted } from '../judge/status'
 import { activityRows, classMemberIds, FLOWCHART_PASSED, lessonLanguageFilter, SOLVED_RESULTS, suggestActiveClass } from '../services/class-activity'
 import {
@@ -34,6 +27,7 @@ import { calendarDay, dayStart, localTime } from '../time'
  * 「这节课是哪几道题」的取法在 services/lesson.ts，学生首页的「班里在做」也用它（routes/home.ts）
  */
 export const taskRoutes = new Hono<AppEnv>()
+const route = endpoints(taskRoutes)
 
 /**
  * 一张流程图走对了几组、一共几组：2026-10 起的「走例子」报告（ai_criteria_details version 2，
@@ -62,11 +56,11 @@ const RECENT_LESSONS_WINDOW_DAYS = 45
  * 谁卡住了 —— 2025 秋平均每节课有 14 个平时在用的学生一道都没交（占三分之一），
  * 而交了 3 次以上还没过的平均不到 1 个，所以「还没开始」才是这张表的重点，排序在前端。
  */
-taskRoutes.get('/task/board', requireTeacher, async (c) => {
+route('GET /task/board', requireTeacher, async (c, ok) => {
   const day = calendarDay()
   const className = c.req.query('className')?.trim() || (await suggestActiveClass())
   if (!className) {
-    return success(c, {
+    return ok({
       className: null,
       day,
       source: null,
@@ -79,7 +73,7 @@ taskRoutes.get('/task/board', requireTeacher, async (c) => {
       problems: [],
       students: [],
       recentLessons: 0,
-    } satisfies TaskBoard)
+    })
   }
 
   // 推断只看今天（回看 1 天）：任务页是给这节课用的，昨天的题不该冒出来。
@@ -269,7 +263,7 @@ taskRoutes.get('/task/board', requireTeacher, async (c) => {
   type Step = 'accepted' | 'tried' | 'none'
   const attendedByUser = new Map(attendance.map((row) => [row.userId, row.days]))
 
-  return success(c, {
+  return ok({
     className,
     day,
     source: lesson.source,
@@ -379,7 +373,7 @@ taskRoutes.get('/task/board', requireTeacher, async (c) => {
         }) satisfies TaskBoardStudent,
     ),
     recentLessons: recentDays.length,
-  } satisfies TaskBoard)
+  })
 })
 
 /**
@@ -387,7 +381,7 @@ taskRoutes.get('/task/board', requireTeacher, async (c) => {
  * 同一个门槛），或者老师今天在任务页上布置过题（刚布置、还没人交也要列出来）。每个班的题和人数
  * 和任务页同一套取法（classLessonProblems），「全做对」看这几道题做没做对过，不限今天
  */
-taskRoutes.get('/task/today', requireTeacher, async (c) => {
+route('GET /task/today', requireTeacher, async (c, ok) => {
   const start = dayStart()
   const today = calendarDay()
   const activity = activityRows({ since: start })
@@ -468,27 +462,27 @@ taskRoutes.get('/task/today', requireTeacher, async (c) => {
   )
   // 正在交的在前，只布置了还没人交的放最后
   classes.sort((a, b) => (b.lastSubmitAt ?? '').localeCompare(a.lastSubmitAt ?? ''))
-  return success(c, { classes } satisfies ClassToday)
+  return ok({ classes })
 })
 
 /**
  * 提交列表「这节课」按钮：这个班这节课是哪几道题，取法同课堂任务（老师布置的优先，
  * 否则按今天同班提交推断）。不传班级就猜最近两小时在交题的班
  */
-taskRoutes.get('/task/lesson', requireTeacher, async (c) => {
+route('GET /task/lesson', requireTeacher, async (c, ok) => {
   const className = c.req.query('className')?.trim() || (await suggestActiveClass())
   if (!className)
-    return success(c, {
+    return ok({
       className: null,
       source: null,
       language: null,
       problems: [],
-    } satisfies ClassLesson)
+    })
   // 和任务页一样只回看今天：「这节课」不该冒出昨天的题
   const lesson = await classLessonProblems(className, 1)
   // C / Python 的作业夹了 SQL 题就不筛语言（见契约 classLessonSchema.language）
   const mixed = lesson.problems.some((problem) => problem.isSql !== (lesson.language === 'SQL'))
-  return success(c, {
+  return ok({
     className,
     source: lesson.source,
     language: mixed ? null : lesson.language,
@@ -496,7 +490,7 @@ taskRoutes.get('/task/lesson', requireTeacher, async (c) => {
       problemDisplayId: problem.displayId,
       title: problem.title,
     })),
-  } satisfies ClassLesson)
+  })
 })
 
 /**
@@ -504,7 +498,7 @@ taskRoutes.get('/task/lesson', requireTeacher, async (c) => {
  * 有对不上的题号就整个拒掉并点名是哪几个，免得存下半张单子老师还不知道。空数组 = 清掉这一节，
  * 今天一节都不剩时学生那边退回推断。改哪一节、还是新开一节，见契约 classLessonRequestSchema。
  */
-taskRoutes.put('/task/lesson', requireTeacher, async (c) => {
+route('PUT /task/lesson', requireTeacher, async (c, ok) => {
   const parsed = await parseBody(c, classLessonRequestSchema, '题号或语言不对')
   if (!parsed.success) return parsed.response
   const user = c.get('user')!
@@ -536,7 +530,7 @@ taskRoutes.put('/task/lesson', requireTeacher, async (c) => {
   if (!problemDisplayIds.length) {
     if (target) await db.delete(schema.classLesson).where(eq(schema.classLesson.id, target.id))
     await announceLessonChange(className, before)
-    return success(c, null)
+    return ok(null)
   }
 
   const resolved = await resolveLessonProblems(problemDisplayIds, language, mode)
@@ -561,5 +555,5 @@ taskRoutes.put('/task/lesson', requireTeacher, async (c) => {
     })
   }
   await announceLessonChange(className, before)
-  return success(c, null)
+  return ok(null)
 })

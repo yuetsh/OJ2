@@ -180,3 +180,20 @@ export type BadgeConditionType = z.infer<typeof badgeConditionTypeSchema>
 
 export type ProblemSetUserProgressSummary = z.infer<typeof problemSetUserProgressSummarySchema>
 export type JoinProblemSetRequest = z.input<typeof joinProblemSetRequestSchema>
+
+/** 学生端「专题」的接口。键的写法和用法见 endpoints.ts */
+export interface ProblemSetEndpoints {
+  'GET /problem-sets': { query: { offset?: number; limit?: number; keyword?: string }; response: ProblemSetList }
+  /** 题号、主键给一个就行；老师恒为空 */
+  'GET /problem-sets/locks': { query: { problemId?: number; problemDisplayId?: string }; response: ProblemSetLock[] }
+  /** 首页「没做完的专题」：最多三个 */
+  'GET /problem-sets/unfinished': { response: UnfinishedProblemSet[] }
+  'GET /problem-sets/:id': { response: ProblemSet }
+  'GET /problem-sets/:id/problems': { response: ProblemSetProblem[] }
+  /** 加入专题，回 201 */
+  'POST /problem-set-progress': { body: JoinProblemSetRequest; response: null }
+  /** username 写 me 是自己 */
+  'GET /users/:username/badges': { response: UserBadge[] }
+  /** 不给班级就看最近在做的那个班 */
+  'GET /problem-sets/:id/class-view': { query: { className?: string }; response: ProblemSetClassView }
+}

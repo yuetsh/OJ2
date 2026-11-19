@@ -1,6 +1,6 @@
 import type { AuthTokens, LoginRequest, RefreshTokenRequest, RegisterRequest } from '@oj2/contract'
-import type { ClassActivity, ClassMember, MarkAchievementsRead, ProblemAuthor, ProblemList, Quote, WebsiteConfig } from '@oj2/contract'
-import api from 'utils/api'
+import type { ClassMember, MarkAchievementsRead, ProblemAuthor, ProblemList, Quote, WebsiteConfig } from '@oj2/contract'
+import api, { call } from 'utils/api'
 import { getRefreshToken, saveTokens } from 'utils/auth'
 import { contractDeferred } from 'utils/contract'
 import { toProblemRow } from 'utils/transforms'
@@ -72,7 +72,7 @@ export function getAuthors(all = false) {
 }
 
 export function getClassActivity() {
-  return api.get<ClassActivity>('me/class-activity')
+  return call('GET /me/class-activity')
 }
 
 export function getPendingAchievements() {

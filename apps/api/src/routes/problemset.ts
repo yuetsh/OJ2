@@ -5,8 +5,6 @@ import {
   type ProblemSet,
   type ProblemSetBadge,
   type ProblemSetClassView,
-  type ProblemSetList,
-  type ProblemSetLock,
   type ProblemSetProblem,
   type UnfinishedProblemSet,
   type UserBadge,
@@ -17,7 +15,8 @@ import { Hono } from 'hono'
 import { optionalAuth, requireAuth, requireTeacher, type AppEnv } from '../auth/middleware'
 import type { AuthUser } from '../auth/session'
 import { db, schema } from '../db'
-import { failure, parseBody, success } from '../http'
+import { endpoints } from '../endpoint'
+import { failure, parseBody } from '../http'
 import { JudgeStatus, NON_FAILURE_RESULTS } from '../judge/status'
 import { assigningSql, computeProgress, problemSetLockCutoffs, problemSetLocksFor } from '../services/problemset'
 import { asRecord } from '../util'
@@ -26,6 +25,7 @@ import { queryInteger } from './helpers'
 import { rosterCondition, sampleUser } from '../services/users'
 
 export const problemsetRoutes = new Hono<AppEnv>()
+const route = endpoints(problemsetRoutes)
 
 type ProblemSetRow = typeof schema.problemset.$inferSelect
 type ProgressRow = typeof schema.problemsetProgress.$inferSelect
@@ -167,7 +167,7 @@ async function serializeProblemSets(rows: { set: ProblemSetRow; assigning: boole
   })
 }
 
-problemsetRoutes.get('/problem-sets', optionalAuth, async (c) => {
+route('GET /problem-sets', optionalAuth, async (c, ok) => {
   const limit = queryInteger(c.req.query('limit'), 10, { min: 1, max: 250 })
   const offset = queryInteger(c.req.query('offset'), 0, { min: 0 })
   const filters = [eq(schema.problemset.visible, true)]
@@ -184,17 +184,17 @@ problemsetRoutes.get('/problem-sets', optionalAuth, async (c) => {
       .limit(limit)
       .offset(offset),
   ])
-  return success(c, {
+  return ok({
     results: await serializeProblemSets(rows, c.get('user')?.id),
     total: totalRows[0]?.value ?? 0,
-  } satisfies ProblemSetList)
+  })
 })
 
 // 字面量路由要排在 /problem-sets/:id 前面：Hono 按注册顺序匹配，不是静态优先
 // 题号（problemDisplayId）和主键（problemId）都认：提交列表那边手里只有题号
-problemsetRoutes.get('/problem-sets/locks', requireAuth, async (c) => {
+route('GET /problem-sets/locks', requireAuth, async (c, ok) => {
   const user = c.get('user')!
-  if (isTeacherOrAbove(user)) return success(c, [] as ProblemSetLock[])
+  if (isTeacherOrAbove(user)) return ok([])
   let problemId = queryInteger(c.req.query('problemId'), 0, { min: 1 })
   const displayId = c.req.query('problemDisplayId')?.trim()
   if (!problemId && displayId) {
@@ -205,9 +205,9 @@ problemsetRoutes.get('/problem-sets/locks', requireAuth, async (c) => {
       .limit(1)
     problemId = problem?.id ?? 0
   }
-  if (!problemId) return success(c, [] as ProblemSetLock[])
+  if (!problemId) return ok([])
   const rows = await problemSetLocksFor(user.id, problemId)
-  return success(c, rows satisfies ProblemSetLock[])
+  return ok(rows)
 })
 
 /** 首页只提这么久之内碰过的：上学期、去年没做完的再挂出来只是噪音 */
@@ -215,7 +215,7 @@ const UNFINISHED_WINDOW_DAYS = 60
 const UNFINISHED_LIMIT = 3
 
 // 首页「没做完的专题」：加入了、必做题没做完、最近碰过的，最近的在前，带下一道该做的题
-problemsetRoutes.get('/problem-sets/unfinished', requireAuth, async (c) => {
+route('GET /problem-sets/unfinished', requireAuth, async (c, ok) => {
   const user = c.get('user')!
   const rows = await db
     .select({
@@ -251,7 +251,7 @@ problemsetRoutes.get('/problem-sets/unfinished', requireAuth, async (c) => {
     .filter((row) => new Date(row.lastActiveTime).getTime() >= since)
     .sort((a, b) => new Date(b.lastActiveTime).getTime() - new Date(a.lastActiveTime).getTime())
     .slice(0, UNFINISHED_LIMIT)
-  if (recent.length === 0) return success(c, [] as UnfinishedProblemSet[])
+  if (recent.length === 0) return ok([])
   // 顺序和专题详情页一样：order，再按 id 定死并列
   const links = await db
     .select({
@@ -270,8 +270,7 @@ problemsetRoutes.get('/problem-sets/unfinished', requireAuth, async (c) => {
       ),
     )
     .orderBy(asc(schema.problemsetProblem.order), asc(schema.problemsetProblem.id))
-  return success(
-    c,
+  return ok(
     recent.map((row) => {
       const own = links.filter((link) => link.problemsetId === row.id)
       const graded = gradedIds(own)
@@ -288,14 +287,14 @@ problemsetRoutes.get('/problem-sets/unfinished', requireAuth, async (c) => {
   )
 })
 
-problemsetRoutes.get('/problem-sets/:id', optionalAuth, async (c) => {
+route('GET /problem-sets/:id', optionalAuth, async (c, ok) => {
   const row = await loadVisible(queryInteger(c.req.param('id'), 0, { min: 1 }), c.get('user'))
   if (!row) return failure(c, 404, 'problem-set-not-found', '专题不存在')
   const [data] = await serializeProblemSets([row], c.get('user')?.id)
-  return success(c, data)
+  return ok(data!)
 })
 
-problemsetRoutes.get('/problem-sets/:id/problems', optionalAuth, async (c) => {
+route('GET /problem-sets/:id/problems', optionalAuth, async (c, ok) => {
   const user = c.get('user')
   const found = await loadVisible(queryInteger(c.req.param('id'), 0, { min: 1 }), user)
   if (!found) return failure(c, 404, 'problem-set-not-found', '专题不存在')
@@ -353,8 +352,7 @@ problemsetRoutes.get('/problem-sets/:id/problems', optionalAuth, async (c) => {
   const hidden = new Set(hiddenSolved.map((row) => row.problemId))
   const solved = asRecord(progressRows[0]?.detail)
   const wrong = new Map(wrongRows.map((row) => [row.problemId, row.value]))
-  return success(
-    c,
+  return ok(
     rows.map(({ link, problemId, displayId, title, difficulty }) => {
       const entry = solved[String(problemId)]
       const solvedTime = entry === undefined ? null : asRecord(entry).submit_time
@@ -373,7 +371,7 @@ problemsetRoutes.get('/problem-sets/:id/problems', optionalAuth, async (c) => {
   )
 })
 
-problemsetRoutes.post('/problem-set-progress', requireAuth, async (c) => {
+route('POST /problem-set-progress', requireAuth, async (c, ok) => {
   const parsed = await parseBody(c, joinProblemSetRequestSchema, 'Invalid problem set')
   if (!parsed.success) return parsed.response
   const user = c.get('user')!
@@ -402,10 +400,10 @@ problemsetRoutes.post('/problem-set-progress', requireAuth, async (c) => {
       ...computeProgress({}, links, null),
     })
   })
-  return success(c, null, 201)
+  return ok(null, 201)
 })
 
-problemsetRoutes.get('/users/:username/badges', optionalAuth, async (c) => {
+route('GET /users/:username/badges', optionalAuth, async (c, ok) => {
   const requested = c.req.param('username')
   const username = requested === 'me' ? c.get('user')?.username : requested
   if (!username) return failure(c, 401, 'login-required', 'Authentication required')
@@ -426,8 +424,7 @@ problemsetRoutes.get('/users/:username/badges', optionalAuth, async (c) => {
     .innerJoin(schema.problemset, eq(schema.problemsetBadge.problemsetId, schema.problemset.id))
     .where(eq(schema.userBadge.userId, target.id))
     .orderBy(desc(schema.userBadge.earnedTime))
-  return success(
-    c,
+  return ok(
     rows.map(
       ({ userBadge, badge, problemSet }) =>
         ({
@@ -451,7 +448,7 @@ problemsetRoutes.get('/users/:username/badges', optionalAuth, async (c) => {
  * 想看别的班再换（和比赛「全班情况」按参赛者推断班级是一个思路）。名单是那个班的全部学生，
  * 没加入的也列出来，好点名（「没填班级」那组不是真班，只列加入了的）。
  */
-problemsetRoutes.get('/problem-sets/:id/class-view', requireTeacher, async (c) => {
+route('GET /problem-sets/:id/class-view', requireTeacher, async (c, ok) => {
   const found = await loadVisible(queryInteger(c.req.param('id'), 0, { min: 1 }), c.get('user'))
   if (!found) return failure(c, 404, 'problem-set-not-found', '专题不存在')
   const id = found.set.id
@@ -525,7 +522,7 @@ problemsetRoutes.get('/problem-sets/:id/class-view', requireTeacher, async (c) =
     totalCount: graded.size,
     students: [],
   }
-  if (!className || links.length === 0) return success(c, empty)
+  if (!className || links.length === 0) return ok(empty)
 
   const roster = await db
     .select({
@@ -544,7 +541,7 @@ problemsetRoutes.get('/problem-sets/:id/class-view', requireTeacher, async (c) =
       ),
     )
     .orderBy(asc(schema.user.username))
-  if (roster.length === 0) return success(c, empty)
+  if (roster.length === 0) return ok(empty)
   const userIds = roster.map((row) => row.userId)
   const problemIds = links.map((link) => link.problemId)
   const [wrongRows, beforeRows] = await Promise.all([
@@ -601,12 +598,12 @@ problemsetRoutes.get('/problem-sets/:id/class-view', requireTeacher, async (c) =
       cells,
     }
   })
-  return success(c, {
+  return ok({
     ...empty,
     problems: empty.problems.map((problem) => ({
       ...problem,
       solved: solvedCount.get(problem.id) ?? 0,
     })),
     students,
-  } satisfies ProblemSetClassView)
+  })
 })

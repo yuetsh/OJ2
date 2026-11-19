@@ -1,10 +1,11 @@
-import { adminLessonRequestSchema, lessonModeSchema, STUDENT_ROLES, type AdminLessonList, type AdminLessonRequest } from '@oj2/contract'
+import { adminLessonRequestSchema, lessonModeSchema, STUDENT_ROLES, type AdminLessonRequest } from '@oj2/contract'
 import { and, count, desc, eq, inArray, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 
 import { requireTeacher, type AppEnv } from '../../auth/middleware'
 import { db, schema } from '../../db'
-import { failure, parseBody, success } from '../../http'
+import { endpoints } from '../../endpoint'
+import { failure, parseBody } from '../../http'
 import { announceLessonChange, lessonDoneCounts, resolveLessonProblems, todayLessonSnapshot } from '../../services/lesson'
 import { localDateTime } from '../../time'
 import { queryInteger } from '../helpers'
@@ -16,10 +17,11 @@ import { queryInteger } from '../helpers'
  * 权限和任务页一样是老师：任务页上任何老师都能改任何班的这节课，这里不另设门槛。
  */
 export const adminLessonRoutes = new Hono<AppEnv>()
+const route = endpoints(adminLessonRoutes, '/admin')
 
 const teacherName = sql<string>`coalesce(nullif(${schema.userProfile.realName}, ''), ${schema.user.username})`
 
-adminLessonRoutes.get('/lessons', requireTeacher, async (c) => {
+route('GET /admin/lessons', requireTeacher, async (c, ok) => {
   const limit = queryInteger(c.req.query('limit'), 20, { min: 1, max: 100 })
   const offset = queryInteger(c.req.query('offset'), 0, { min: 0 })
   const className = c.req.query('className')?.trim()
@@ -82,7 +84,7 @@ adminLessonRoutes.get('/lessons', requireTeacher, async (c) => {
   const problemById = new Map(problems.map((row) => [row.id, row]))
   const sizeByClass = new Map(sizes.map((row) => [row.className, row.value]))
 
-  return success(c, {
+  return ok({
     results: rows.map((row) => ({
       id: row.id,
       className: row.className,
@@ -102,7 +104,7 @@ adminLessonRoutes.get('/lessons', requireTeacher, async (c) => {
     })),
     total: totalRow?.value ?? 0,
     teachers,
-  } satisfies AdminLessonList)
+  })
 })
 
 /** 新补一节、改一节共用的校验：班得有人、题号都对得上、语言每道都能交、要画的都打开了画流程图 */
@@ -137,7 +139,7 @@ async function lessonValues(body: AdminLessonRequest): Promise<
   }
 }
 
-adminLessonRoutes.post('/lessons', requireTeacher, async (c) => {
+route('POST /admin/lessons', requireTeacher, async (c, ok) => {
   const parsed = await parseBody(c, adminLessonRequestSchema, '班级、日子、时刻或题号不对')
   if (!parsed.success) return parsed.response
   const result = await lessonValues(parsed.data)
@@ -149,10 +151,10 @@ adminLessonRoutes.post('/lessons', requireTeacher, async (c) => {
     .returning({ id: schema.classLesson.id })
   // 补登的是今天、而且是最后一节，学生那边看到的就变了
   await announceLessonChange(result.values.className, before)
-  return success(c, { id: row!.id })
+  return ok({ id: row!.id })
 })
 
-adminLessonRoutes.put('/lessons/:id', requireTeacher, async (c) => {
+route('PUT /admin/lessons/:id', requireTeacher, async (c, ok) => {
   const id = queryInteger(c.req.param('id'), 0, { min: 1 })
   const parsed = await parseBody(c, adminLessonRequestSchema, '班级、日子、时刻或题号不对')
   if (!parsed.success) return parsed.response
@@ -173,16 +175,16 @@ adminLessonRoutes.put('/lessons/:id', requireTeacher, async (c) => {
     .returning({ id: schema.classLesson.id })
   if (!row) return failure(c, 404, 'lesson-not-found', '这一节已经被删掉了')
   await Promise.all(classes.map((className, index) => announceLessonChange(className, before[index]!)))
-  return success(c, null)
+  return ok(null)
 })
 
-adminLessonRoutes.delete('/lessons/:id', requireTeacher, async (c) => {
+route('DELETE /admin/lessons/:id', requireTeacher, async (c, ok) => {
   const id = queryInteger(c.req.param('id'), 0, { min: 1 })
   const [className] = await affectedClasses(id)
   const before = className ? await todayLessonSnapshot(className) : null
   await db.delete(schema.classLesson).where(eq(schema.classLesson.id, id))
   if (className) await announceLessonChange(className, before)
-  return success(c, null)
+  return ok(null)
 })
 
 /** 这一节原来属于哪个班（已经没了就没有），再加上要改成的班，去重 */

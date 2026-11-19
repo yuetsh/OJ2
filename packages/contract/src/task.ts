@@ -313,3 +313,26 @@ export const adminLessonRequestSchema = z.object({
 export type AdminLesson = z.infer<typeof adminLessonSchema>
 export type AdminLessonList = z.infer<typeof adminLessonListSchema>
 export type AdminLessonRequest = z.infer<typeof adminLessonRequestSchema>
+
+/** 课堂任务（老师）的接口。不给班级的，后端猜最近两小时在交题的那个班。键的写法和用法见 endpoints.ts */
+export interface TaskEndpoints {
+  'GET /task/board': { query: { className?: string }; response: TaskBoard }
+  /** 老师首页「今天的课」 */
+  'GET /task/today': { response: ClassToday }
+  'GET /task/lesson': { query: { className?: string }; response: ClassLesson }
+  /** 空数组 = 清掉这一节 */
+  'PUT /task/lesson': { body: ClassLessonRequest; response: null }
+}
+
+/** 后台「课堂任务」：布置过的每一节课。键的写法和用法见 endpoints.ts */
+export interface AdminLessonEndpoints {
+  /** teacher 是布置老师的 id；mode 认不出就是不筛 */
+  'GET /admin/lessons': {
+    query: { offset?: number; limit?: number; className?: string; teacher?: number | null; mode?: string }
+    response: AdminLessonList
+  }
+  /** 回新那一节的 id */
+  'POST /admin/lessons': { body: AdminLessonRequest; response: { id: number } }
+  'PUT /admin/lessons/:id': { body: AdminLessonRequest; response: null }
+  'DELETE /admin/lessons/:id': { response: null }
+}

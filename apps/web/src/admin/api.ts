@@ -3,7 +3,6 @@ import {
   toProblemPermission,
   type AdminDataAnalysis,
   type AdminDataAnalysisListItem,
-  type AdminLessonList,
   type AdminLessonRequest,
   type CreateDataAnalysisRequest,
   type ReorderDataAnalysesRequest,
@@ -17,41 +16,26 @@ import type {
   AddContestProblemRequest,
   ChallengeInput,
   ChallengeSuggestionsResponse,
-  AddProblemsToSetRequest,
   BatchProblemTagRequest,
   BatchProblemVisibleRequest,
   CheckUsernamesRequest,
   CreateAchievementRequest,
   CreateAnnouncementRequest,
   CreateContestRequest,
-  CreateExerciseRequest,
   CreateProblemRequest,
-  CreateProblemSetBadgeRequest,
-  CreateProblemSetRequest,
-  CreateTutorialRequest,
   GenerateFlowchartRequest,
   GenerateSqlTestCaseRequest,
   ImportUsersRequest,
   MakeProblemPublicRequest,
   RenameTagRequest,
-  RenameTutorialProjectRequest,
   ReorderContestProblemsRequest,
-  ReorderProblemSetProblemsRequest,
-  ReorderTutorialsRequest,
   SetTagCategoryRequest,
-  SetTutorialProblemsRequest,
-  SetTutorialVisibilityRequest,
   SqlPreviewRequest,
   UpdateAchievementRequest,
   UpdateAcmHelperRequest,
   UpdateAnnouncementRequest,
   UpdateContestRequest,
-  UpdateExerciseRequest,
-  UpdateProblemInSetRequest,
   UpdateProblemRequest,
-  UpdateProblemSetBadgeRequest,
-  UpdateProblemSetRequest,
-  UpdateTutorialRequest,
   UpdateUserRequest,
   UpdateWebsiteConfigRequest,
 } from '@oj2/contract'
@@ -67,10 +51,6 @@ import type {
   StuckProblem,
   StuckProblemDetail,
   GradeTrend,
-  LearnBoard,
-  LearnExerciseProgressList,
-  LearnExerciseAttemptList,
-  LearnStudentDetail,
   AdminContestList,
   AdminUser,
   AdminUserList,
@@ -91,20 +71,13 @@ import type {
   ExerciseType,
   SqlDisplay,
   UploadTestCaseResponse,
-  Tutorial,
   AdminUserForm,
   WebsiteConfig,
   AdminProblemSetBadge,
-  AdminProblemSetList,
-  AdminProblemSet,
-  AdminProblemSetProblem,
-  AddProblemsToSetResult,
-  TutorialListItem,
   TutorialEdit,
   TagCategory,
 } from 'utils/types'
 import type {
-  TutorialProblemCandidate,
   AstCheckRequest,
   AstCheckResponse,
   GenerateTestInputsRequest,
@@ -520,11 +493,11 @@ export function createAnnouncement(announcement: AnnouncementEdit) {
 }
 
 export function getTutorialList() {
-  return api.get<{ [key: string]: TutorialListItem[] }>('admin/tutorials')
+  return call('GET /admin/tutorials')
 }
 
 export function getTutorial(id: number) {
-  return api.get<Tutorial>(`admin/tutorials/${id}`)
+  return call('GET /admin/tutorials/:id', { path: { id } })
 }
 
 /** 「示例代码」界面上去掉了，`code` 不带：后端照原样留着发布脚本写进去的那份 */
@@ -540,66 +513,58 @@ function toTutorialBody(data: TutorialEdit) {
 }
 
 export function createTutorial(data: TutorialEdit) {
-  return api.post<Tutorial>('admin/tutorials', toTutorialBody(data) satisfies CreateTutorialRequest)
+  return call('POST /admin/tutorials', { body: toTutorialBody(data) })
 }
 
 export function updateTutorial(data: TutorialEdit) {
-  return api.put<Tutorial>(`admin/tutorials/${data.id}`, toTutorialBody(data) satisfies UpdateTutorialRequest)
+  return call('PUT /admin/tutorials/:id', { path: { id: data.id }, body: toTutorialBody(data) })
 }
 
 export function setTutorialProblems(id: number, problemIds: number[]) {
-  return api.put<Tutorial>(`admin/tutorials/${id}/problems`, {
-    problemIds,
-  } satisfies SetTutorialProblemsRequest)
+  return call('PUT /admin/tutorials/:id/problems', { path: { id }, body: { problemIds } })
 }
 
 export function getTutorialProblemCandidates(keyword: string) {
-  return api.get<TutorialProblemCandidate[]>('admin/tutorial-problem-candidates', {
-    params: keyword ? { keyword } : {},
-  })
+  return call('GET /admin/tutorial-problem-candidates', { query: { keyword } })
 }
 
 export function reorderTutorials(ids: number[]) {
-  return api.put<null>('admin/tutorial-order', { ids } satisfies ReorderTutorialsRequest)
+  return call('PUT /admin/tutorial-order', { body: { ids } })
 }
 
 export function renameTutorialProject(type: 'python' | 'c', from: string, to: string) {
-  return api.put<null>('admin/tutorial-projects', {
-    type,
-    from,
-    to,
-  } satisfies RenameTutorialProjectRequest)
+  return call('PUT /admin/tutorial-projects', { body: { type, from, to } })
 }
 
 export function deleteTutorial(id: number) {
-  return api.delete(`admin/tutorials/${id}`)
+  return call('DELETE /admin/tutorials/:id', { path: { id } })
 }
 
 export function setTutorialVisibility(id: number, isPublic: boolean) {
-  return api.put<Tutorial>(`admin/tutorials/${id}/visibility`, {
-    isPublic,
-  } satisfies SetTutorialVisibilityRequest)
+  return call('PUT /admin/tutorials/:id/visibility', { path: { id }, body: { isPublic } })
 }
 
+/**
+ * 不走 call：前端的 Exercise 按题型把 `data` 收窄成了判别联合（utils/types.ts），
+ * 契约里是 Record<string, unknown>，接口表的返回类型给不了组件要的那个
+ */
 export function getAdminExercises(tutorialId: number) {
   return api.get<Exercise[]>(`admin/tutorials/${tutorialId}/exercises`)
 }
 
 export async function createExercise(data: { tutorialId: number; type: ExerciseType; data: Record<string, unknown>; order: number }) {
-  return api.post<Exercise>('admin/exercises', data satisfies CreateExerciseRequest)
+  return call('POST /admin/exercises', { body: data })
 }
 
 export async function updateExercise(data: { id: number; type: ExerciseType; data: Record<string, unknown>; order: number; resetAttempts: boolean }) {
-  return api.put<Exercise>(`admin/exercises/${data.id}`, {
-    type: data.type,
-    data: data.data,
-    order: data.order,
-    resetAttempts: data.resetAttempts,
-  } satisfies UpdateExerciseRequest)
+  return call('PUT /admin/exercises/:id', {
+    path: { id: data.id },
+    body: { type: data.type, data: data.data, order: data.order, resetAttempts: data.resetAttempts },
+  })
 }
 
 export function deleteExercise(id: number) {
-  return api.delete(`admin/exercises/${id}`)
+  return call('DELETE /admin/exercises/:id', { path: { id } })
 }
 
 // 将竞赛题目转为公开题目
@@ -620,13 +585,11 @@ export function updateACMHelperChecked(contest_id: number, rank_id: number, prob
 
 // 专题管理 API
 export function getProblemSetList(offset = 0, limit = 10, keyword = '') {
-  return api.get<AdminProblemSetList>('admin/problem-sets', {
-    params: { offset, limit, keyword },
-  })
+  return call('GET /admin/problem-sets', { query: { offset, limit, keyword } })
 }
 
 export function getProblemSetDetail(id: number) {
-  return api.get<AdminProblemSet>(`admin/problem-sets/${id}`)
+  return call('GET /admin/problem-sets/:id', { path: { id } })
 }
 
 export interface ProblemSetBody {
@@ -638,52 +601,46 @@ export interface ProblemSetBody {
 }
 
 export function createProblemSet(data: ProblemSetBody) {
-  return api.post<AdminProblemSet>('admin/problem-sets', data satisfies CreateProblemSetRequest)
+  return call('POST /admin/problem-sets', { body: data })
 }
 
 export function editProblemSet(id: number, data: ProblemSetBody) {
-  return api.put<AdminProblemSet>(`admin/problem-sets/${id}`, data satisfies UpdateProblemSetRequest)
+  return call('PUT /admin/problem-sets/:id', { path: { id }, body: data })
 }
 
 export function deleteProblemSet(id: number) {
-  return api.delete(`admin/problem-sets/${id}`)
+  return call('DELETE /admin/problem-sets/:id', { path: { id } })
 }
 
 export function toggleProblemSetVisible(id: number) {
-  return api.put<AdminProblemSet>(`admin/problem-sets/${id}/visibility`)
+  return call('PUT /admin/problem-sets/:id/visibility', { path: { id } })
 }
 
 // 专题题目管理 API
 export function getProblemSetProblems(problemSetId: number) {
-  return api.get<AdminProblemSetProblem[]>(`admin/problem-sets/${problemSetId}/problems`)
+  return call('GET /admin/problem-sets/:id/problems', { path: { id: problemSetId } })
 }
 
 /** 一次加好几道（题号），按给的顺序接在最后；找不到的、已经在里面的分开报回来 */
 export function addProblemsToSet(problemSetId: number, problemIds: string[]) {
-  return api.post<AddProblemsToSetResult>(`admin/problem-sets/${problemSetId}/problems`, {
-    problemIds,
-  } satisfies AddProblemsToSetRequest)
+  return call('POST /admin/problem-sets/:id/problems', { path: { id: problemSetId }, body: { problemIds } })
 }
 
 export function setProblemRequired(problemSetId: number, itemId: number, isRequired: boolean) {
-  return api.put(`admin/problem-sets/${problemSetId}/problems/${itemId}`, {
-    isRequired,
-  } satisfies UpdateProblemInSetRequest)
+  return call('PUT /admin/problem-sets/:id/problems/:itemId', { path: { id: problemSetId, itemId }, body: { isRequired } })
 }
 
 export function reorderProblemSetProblems(problemSetId: number, ids: number[]) {
-  return api.put(`admin/problem-sets/${problemSetId}/problems/order`, {
-    ids,
-  } satisfies ReorderProblemSetProblemsRequest)
+  return call('PUT /admin/problem-sets/:id/problems/order', { path: { id: problemSetId }, body: { ids } })
 }
 
 export function removeProblemFromSet(problemSetId: number, itemId: number) {
-  return api.delete(`admin/problem-sets/${problemSetId}/problems/${itemId}`)
+  return call('DELETE /admin/problem-sets/:id/problems/:itemId', { path: { id: problemSetId, itemId } })
 }
 
 // 专题奖章管理 API
 export function getProblemSetBadges(problemSetId: number) {
-  return api.get<AdminProblemSetBadge[]>(`admin/problem-sets/${problemSetId}/badges`)
+  return call('GET /admin/problem-sets/:id/badges', { path: { id: problemSetId } })
 }
 
 export interface BadgeBody {
@@ -695,15 +652,15 @@ export interface BadgeBody {
 }
 
 export function createProblemSetBadge(problemSetId: number, data: BadgeBody) {
-  return api.post<AdminProblemSetBadge>(`admin/problem-sets/${problemSetId}/badges`, data satisfies CreateProblemSetBadgeRequest)
+  return call('POST /admin/problem-sets/:id/badges', { path: { id: problemSetId }, body: data })
 }
 
 export function editProblemSetBadge(problemSetId: number, badgeId: number, data: BadgeBody) {
-  return api.put<AdminProblemSetBadge>(`admin/problem-sets/${problemSetId}/badges/${badgeId}`, data satisfies UpdateProblemSetBadgeRequest)
+  return call('PUT /admin/problem-sets/:id/badges/:badgeId', { path: { id: problemSetId, badgeId }, body: data })
 }
 
 export function deleteProblemSetBadge(problemSetId: number, badgeId: number) {
-  return api.delete(`admin/problem-sets/${problemSetId}/badges/${badgeId}`)
+  return call('DELETE /admin/problem-sets/:id/badges/:badgeId', { path: { id: problemSetId, badgeId } })
 }
 
 // 卡点分析：start 是时间段的起点（ISO），不给就是全部时间
@@ -721,21 +678,19 @@ export function getMascotStats(params: { start?: string }) {
 }
 
 export function getLearnBoard(params: { type: 'python' | 'c'; className?: string }) {
-  return api.get<LearnBoard>('admin/learn-analytics/board', { params })
+  return call('GET /admin/learn-analytics/board', { query: params })
 }
 
 export function getLearnExercises(params: { type: 'python' | 'c'; className?: string }) {
-  return api.get<LearnExerciseProgressList>('admin/learn-analytics/exercises', {
-    params,
-  })
+  return call('GET /admin/learn-analytics/exercises', { query: params })
 }
 
 export function getLearnExerciseAttempts(exerciseId: number, params: { className?: string }) {
-  return api.get<LearnExerciseAttemptList>(`admin/learn-analytics/exercises/${exerciseId}/attempts`, { params })
+  return call('GET /admin/learn-analytics/exercises/:id/attempts', { path: { id: exerciseId }, query: params })
 }
 
 export function getLearnStudent(userId: number, params: { type: 'python' | 'c' }) {
-  return api.get<LearnStudentDetail>(`admin/learn-analytics/students/${userId}`, { params })
+  return call('GET /admin/learn-analytics/students/:id', { path: { id: userId }, query: params })
 }
 
 export function getGradeTrend(params: { grade?: string; compare?: string }) {
@@ -807,21 +762,21 @@ export function deleteAchievement(id: number) {
 // ---------- 课堂任务（class_lesson） ----------
 
 export function getAdminLessons(offset: number, limit: number, filters: { className: string; teacher: number | null; mode: string }) {
-  return api.get<AdminLessonList>('admin/lessons', {
-    params: { offset, limit, className: filters.className, teacher: filters.teacher ?? '', mode: filters.mode },
+  return call('GET /admin/lessons', {
+    query: { offset, limit, className: filters.className, teacher: filters.teacher, mode: filters.mode },
   })
 }
 
 export function createAdminLesson(body: AdminLessonRequest) {
-  return api.post<{ id: number }>('admin/lessons', body)
+  return call('POST /admin/lessons', { body })
 }
 
 export function updateAdminLesson(id: number, body: AdminLessonRequest) {
-  return api.put<null>(`admin/lessons/${id}`, body)
+  return call('PUT /admin/lessons/:id', { path: { id }, body })
 }
 
 export function deleteAdminLesson(id: number) {
-  return api.delete<null>(`admin/lessons/${id}`)
+  return call('DELETE /admin/lessons/:id', { path: { id } })
 }
 
 // ---------- 数据分析（dataAnalysis） ----------

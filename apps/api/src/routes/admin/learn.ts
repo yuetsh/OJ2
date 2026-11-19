@@ -3,11 +3,8 @@ import {
   NO_CLASS,
   STUDENT_ROLES,
   isTutorialDone,
-  type LearnBoard,
   type LearnBoardStudent,
-  type LearnExerciseAttemptList,
   type LearnExerciseProgress,
-  type LearnExerciseProgressList,
   type LearnStudentDetail,
 } from '@oj2/contract'
 import { and, asc, count, desc, eq, inArray, isNull, like, sql } from 'drizzle-orm'
@@ -15,7 +12,8 @@ import { Hono } from 'hono'
 
 import { requireTeacher, type AppEnv } from '../../auth/middleware'
 import { db, schema } from '../../db'
-import { failure, success } from '../../http'
+import { endpoints } from '../../endpoint'
+import { failure } from '../../http'
 import { accepted } from '../../services/learning-stats'
 import { defaultClassFor } from '../../services/ranking'
 import { exerciseCountColumn, tutorialProblems } from '../../services/tutorial'
@@ -30,6 +28,7 @@ import { rounded } from '../../util'
  * Hono 按注册顺序匹配，`/tutorials/:id` 会把同级的静态段整个吃掉且不报错。
  */
 export const adminLearnRoutes = new Hono<AppEnv>()
+const route = endpoints(adminLearnRoutes, '/admin')
 
 function tutorialTypeOf(value: string | undefined) {
   return value === 'c' ? 'c' : 'python'
@@ -112,7 +111,7 @@ async function problemActivity(userIds: number[], problemIds: number[]) {
  * 不选班就猜老师在教哪个班（`defaultClassFor`）；也能传年级前缀，
  * 但一个年级两三百行方块，页面上主要还是按班看。
  */
-adminLearnRoutes.get('/learn-analytics/board', requireTeacher, async (c) => {
+route('GET /admin/learn-analytics/board', requireTeacher, async (c, ok) => {
   const type = tutorialTypeOf(c.req.query('type'))
   const requested = classFilter(c.req.query('className'))
   if (!requested.ok) return failure(c, 400, 'invalid-class', '班级只能是数字')
@@ -139,7 +138,7 @@ adminLearnRoutes.get('/learn-analytics/board', requireTeacher, async (c) => {
       }))
     })
   const tutorialIds = tutorials.map((row) => row.id)
-  if (!className) return success(c, { className: null, tutorials, students: [] } satisfies LearnBoard)
+  if (!className) return ok({ className: null, tutorials, students: [] })
 
   const students = await db
     .select({
@@ -196,7 +195,7 @@ adminLearnRoutes.get('/learn-analytics/board', requireTeacher, async (c) => {
   const attempted = new Map<string, (typeof solvedRows)[number]>()
   for (const row of solvedRows) attempted.set(`${row.userId}:${row.tutorialId}`, row)
 
-  return success(c, {
+  return ok({
     className,
     tutorials,
     students: students.map((student) => {
@@ -239,7 +238,7 @@ adminLearnRoutes.get('/learn-analytics/board', requireTeacher, async (c) => {
         lastViewedAt,
       }
     }),
-  } satisfies LearnBoard)
+  })
 })
 
 /**
@@ -248,7 +247,7 @@ adminLearnRoutes.get('/learn-analytics/board', requireTeacher, async (c) => {
  * 一道题一行，含做过/做对的人数、做对的人平均试了几次、一次就做对的人数。
  * 没人做过的题也在列表里（一行零）—— 「这道题全班没一个人碰」同样是要看见的。
  */
-adminLearnRoutes.get('/learn-analytics/exercises', requireTeacher, async (c) => {
+route('GET /admin/learn-analytics/exercises', requireTeacher, async (c, ok) => {
   const type = tutorialTypeOf(c.req.query('type'))
   const className = classFilter(c.req.query('className'))
   if (!className.ok) return failure(c, 400, 'invalid-class', '班级只能是数字')
@@ -281,7 +280,7 @@ adminLearnRoutes.get('/learn-analytics/exercises', requireTeacher, async (c) => 
     .groupBy(schema.exercise.id, schema.tutorial.id, schema.tutorial.title, schema.tutorial.order)
     .orderBy(asc(schema.tutorial.order), asc(schema.exercise.order))
 
-  return success(c, {
+  return ok({
     studentCount: studentCountRow?.value ?? 0,
     results: rows.map(
       (row) =>
@@ -290,11 +289,11 @@ adminLearnRoutes.get('/learn-analytics/exercises', requireTeacher, async (c) => 
           avgAttemptsToSolve: rounded(Number(row.avgAttemptsToSolve), 1),
         }) satisfies LearnExerciseProgress,
     ),
-  } satisfies LearnExerciseProgressList)
+  })
 })
 
 /** 单道练习的逐人明细。后台表格展开某一行时才拉，不跟着列表一起下发 */
-adminLearnRoutes.get('/learn-analytics/exercises/:id/attempts', requireTeacher, async (c) => {
+route('GET /admin/learn-analytics/exercises/:id/attempts', requireTeacher, async (c, ok) => {
   const id = queryInteger(c.req.param('id'), 0, { min: 1 })
   const className = classFilter(c.req.query('className'))
   if (!className.ok) return failure(c, 400, 'invalid-class', '班级只能是数字')
@@ -329,7 +328,7 @@ adminLearnRoutes.get('/learn-analytics/exercises/:id/attempts', requireTeacher, 
     .where(and(eq(schema.exercise.id, id), isNull(schema.exerciseAttempt.userId), studentCondition(className.value)))
     .orderBy(asc(schema.user.username))
 
-  return success(c, { results: rows, untried } satisfies LearnExerciseAttemptList)
+  return ok({ results: rows, untried })
 })
 
 /**
@@ -338,7 +337,7 @@ adminLearnRoutes.get('/learn-analytics/exercises/:id/attempts', requireTeacher, 
  * 不限班级、也不限学生角色 —— 老师从方块格点进来的一定是学生，
  * 而按 id 查一个人的自学留痕本来就是老师能看的东西（方块格上全有）。
  */
-adminLearnRoutes.get('/learn-analytics/students/:id', requireTeacher, async (c) => {
+route('GET /admin/learn-analytics/students/:id', requireTeacher, async (c, ok) => {
   const id = queryInteger(c.req.param('id'), 0, { min: 1 })
   const type = tutorialTypeOf(c.req.query('type'))
 
@@ -409,7 +408,7 @@ adminLearnRoutes.get('/learn-analytics/students/:id', requireTeacher, async (c) 
     byTutorial.set(tutorialId, list)
   }
 
-  return success(c, {
+  return ok({
     ...student,
     tutorials: tutorials
       .map((row) => ({
@@ -434,5 +433,5 @@ adminLearnRoutes.get('/learn-analytics/students/:id', requireTeacher, async (c) 
           }),
       }))
       .filter((row) => row.viewCount > 0 || row.exercises.some((ex) => ex.attempts > 0)),
-  } satisfies LearnStudentDetail)
+  })
 })

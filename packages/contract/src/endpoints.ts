@@ -14,7 +14,12 @@
  * 还没迁过来的接口不在表里，照旧走 `success()` / `api.get<T>()`；
  * `check:routes` 会报还剩多少条没迁、以及表里有却没注册的键。
  */
+import type { AdminLearnEndpoints, AdminProblemSetEndpoints, AdminTutorialEndpoints } from './admin'
+import type { ContentEndpoints } from './content'
+import type { HomeEndpoints } from './home'
 import type { LabelingEndpoints } from './labeling'
+import type { ProblemSetEndpoints } from './problemset'
+import type { AdminLessonEndpoints, TaskEndpoints } from './task'
 
 /**
  * 回的不是 JSON 信封（图片、文件下载、流）。后端 handler 自己 `new Response`，
@@ -24,7 +29,15 @@ export interface RawResponse {
   readonly raw: true
 }
 
-export type Endpoints = LabelingEndpoints
+export type Endpoints = LabelingEndpoints &
+  ContentEndpoints &
+  AdminTutorialEndpoints &
+  AdminLearnEndpoints &
+  ProblemSetEndpoints &
+  AdminProblemSetEndpoints &
+  TaskEndpoints &
+  AdminLessonEndpoints &
+  HomeEndpoints
 
 export type EndpointKey = keyof Endpoints
 export type EndpointMethod = 'GET' | 'POST' | 'PUT' | 'DELETE'

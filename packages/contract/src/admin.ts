@@ -188,6 +188,25 @@ export const updateExerciseRequestSchema = createExerciseRequestSchema
     resetAttempts: z.boolean().default(false),
   })
 
+/** 后台「教程 / 练习」的接口（只给超管）。键的写法和用法见 endpoints.ts */
+export interface AdminTutorialEndpoints {
+  'GET /admin/tutorials': { response: AdminTutorialGroups }
+  'PUT /admin/tutorial-order': { body: ReorderTutorialsRequest; response: null }
+  'PUT /admin/tutorial-projects': { body: RenameTutorialProjectRequest; response: null }
+  /** 不给 keyword 列出全部必会题 */
+  'GET /admin/tutorial-problem-candidates': { query: { keyword?: string }; response: TutorialProblemCandidate[] }
+  'POST /admin/tutorials': { body: CreateTutorialRequest; response: AdminTutorial }
+  'GET /admin/tutorials/:id': { response: AdminTutorial }
+  'PUT /admin/tutorials/:id': { body: UpdateTutorialRequest; response: AdminTutorial }
+  'PUT /admin/tutorials/:id/visibility': { body: SetTutorialVisibilityRequest; response: AdminTutorial }
+  'PUT /admin/tutorials/:id/problems': { body: SetTutorialProblemsRequest; response: AdminTutorial }
+  'DELETE /admin/tutorials/:id': { response: null }
+  'GET /admin/tutorials/:id/exercises': { response: AdminExercise[] }
+  'POST /admin/exercises': { body: CreateExerciseRequest; response: AdminExercise }
+  'PUT /admin/exercises/:id': { body: UpdateExerciseRequest; response: AdminExercise }
+  'DELETE /admin/exercises/:id': { response: null }
+}
+
 // ---------------------------------------------------------------- AI 报告
 
 /**
@@ -554,6 +573,27 @@ export const createProblemSetBadgeRequestSchema = z.object({
 
 export const updateProblemSetBadgeRequestSchema = createProblemSetBadgeRequestSchema
 
+/** 后台「专题管理」的接口。老师只看得到、改得了自己建的。键的写法和用法见 endpoints.ts */
+export interface AdminProblemSetEndpoints {
+  'GET /admin/problem-sets': { query: { offset?: number; limit?: number; keyword?: string }; response: AdminProblemSetList }
+  'POST /admin/problem-sets': { body: CreateProblemSetRequest; response: AdminProblemSet }
+  'GET /admin/problem-sets/:id': { response: AdminProblemSet }
+  'PUT /admin/problem-sets/:id': { body: UpdateProblemSetRequest; response: AdminProblemSet }
+  /** 取反，不带请求体 */
+  'PUT /admin/problem-sets/:id/visibility': { response: AdminProblemSet }
+  'DELETE /admin/problem-sets/:id': { response: null }
+  'GET /admin/problem-sets/:id/problems': { response: AdminProblemSetProblem[] }
+  /** 有加上的回 201，一道都没加上回 200 */
+  'POST /admin/problem-sets/:id/problems': { body: AddProblemsToSetRequest; response: AddProblemsToSetResult }
+  'PUT /admin/problem-sets/:id/problems/order': { body: ReorderProblemSetProblemsRequest; response: null }
+  'PUT /admin/problem-sets/:id/problems/:itemId': { body: UpdateProblemInSetRequest; response: null }
+  'DELETE /admin/problem-sets/:id/problems/:itemId': { response: null }
+  'GET /admin/problem-sets/:id/badges': { response: AdminProblemSetBadge[] }
+  'POST /admin/problem-sets/:id/badges': { body: CreateProblemSetBadgeRequest; response: AdminProblemSetBadge }
+  'PUT /admin/problem-sets/:id/badges/:badgeId': { body: UpdateProblemSetBadgeRequest; response: AdminProblemSetBadge }
+  'DELETE /admin/problem-sets/:id/badges/:badgeId': { response: null }
+}
+
 // ---------------------------------------------------------------- 标签与题目分析
 
 export const adminTagSchema = z.object({
@@ -820,6 +860,18 @@ export const learnStudentDetailSchema = z.object({
     }),
   ),
 })
+
+/**
+ * 后台「自学情况」的接口。键的写法和用法见 endpoints.ts。
+ * `type` 不是 c 一律当 python；`className` 只认数字（或「没有班级」），别的回 400
+ */
+export interface AdminLearnEndpoints {
+  /** 不给班级就用老师默认的班 */
+  'GET /admin/learn-analytics/board': { query: { type: TutorialType; className?: string }; response: LearnBoard }
+  'GET /admin/learn-analytics/exercises': { query: { type: TutorialType; className?: string }; response: LearnExerciseProgressList }
+  'GET /admin/learn-analytics/exercises/:id/attempts': { query: { className?: string }; response: LearnExerciseAttemptList }
+  'GET /admin/learn-analytics/students/:id': { query: { type: TutorialType }; response: LearnStudentDetail }
+}
 
 export const generateFlowchartRequestSchema = z.object({
   python: z

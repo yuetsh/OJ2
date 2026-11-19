@@ -1,11 +1,11 @@
-import { type ClassActivity, type ClassActivityProblem, type LastVisit } from '@oj2/contract'
+import { type ClassActivityProblem } from '@oj2/contract'
 import { and, asc, eq, gte, inArray, isNull, lt, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 
 import { requireAuth, type AppEnv } from '../auth/middleware'
 import { getLoginWindow } from '../auth/session'
 import { db, schema } from '../db'
-import { success } from '../http'
+import { endpoints } from '../endpoint'
 import { FLOWCHART_PASSED, lessonLanguageFilter, SOLVED_RESULTS } from '../services/class-activity'
 import { accepted } from '../services/learning-stats'
 import { CLASS_ACTIVITY_LOOKBACK_DAYS, classLessonProblems } from '../services/lesson'
@@ -15,6 +15,7 @@ import { CLASS_ACTIVITY_LOOKBACK_DAYS, classLessonProblems } from '../services/l
  * 「这节课是哪几道题」的取法在 services/lesson.ts（课堂任务、后台、统计共用）
  */
 export const homeRoutes = new Hono<AppEnv>()
+const route = endpoints(homeRoutes)
 
 /** 「上次来」超过这么多天就不提那次做了什么，只在问候里说一句隔了多久 */
 const LAST_VISIT_MAX_DAYS = 30
@@ -24,12 +25,12 @@ const LAST_VISIT_MAX_DAYS = 30
  * 原来是登录后弹的「登录速报」，数字外加 AI 两句话 —— AI 只拿到那五个数，说的就是复述，
  * 还要同步等模型（最长 60 秒）弹框才出来；现在拆进首页，没做对的题给「接着做」
  */
-homeRoutes.get('/me/last-visit', requireAuth, async (c) => {
+route('GET /me/last-visit', requireAuth, async (c, ok) => {
   const user = c.get('user')!
   const window = await getLoginWindow(c)
   const previousLogin = window?.previousLogin ?? null
   if (!window || !previousLogin || Date.now() - new Date(previousLogin).getTime() > LAST_VISIT_MAX_DAYS * 864e5) {
-    return success(c, { previousLogin, summary: null } satisfies LastVisit)
+    return ok({ previousLogin, summary: null })
   }
   const rows = await db
     .select({
@@ -50,7 +51,7 @@ homeRoutes.get('/me/last-visit', requireAuth, async (c) => {
       ),
     )
     .orderBy(asc(schema.submission.createTime))
-  if (!rows.length) return success(c, { previousLogin, summary: null } satisfies LastVisit)
+  if (!rows.length) return ok({ previousLogin, summary: null })
 
   // 按题归拢：rows 按时间正序，所以后来的覆盖 lastResult / lastTime，第一次 AC 的先进 solved
   const byProblem = new Map<
@@ -113,7 +114,7 @@ homeRoutes.get('/me/last-visit', requireAuth, async (c) => {
       attempts,
       lastResult,
     }))
-  return success(c, {
+  return ok({
     previousLogin,
     summary: {
       submissionCount: rows.length,
@@ -122,24 +123,24 @@ homeRoutes.get('/me/last-visit', requireAuth, async (c) => {
       unsolved,
       solved: solved.slice(0, 12),
     },
-  } satisfies LastVisit)
+  })
 })
 
 /**
  * 学生首页的「班里在做」。课上老师报题号、全班去找 —— 这是 2025 秋七成非比赛提交的
  * 来路，但界面上原本没有它的入口，没听清题号的只能问同桌。
  */
-homeRoutes.get('/me/class-activity', requireAuth, async (c) => {
+route('GET /me/class-activity', requireAuth, async (c, ok) => {
   const user = c.get('user')!
   if (!user.className) {
-    return success(c, {
+    return ok({
       className: null,
       day: null,
       source: null,
       language: null,
       mode: null,
       problems: [],
-    } satisfies ClassActivity)
+    })
   }
 
   const lesson = await classLessonProblems(user.className, CLASS_ACTIVITY_LOOKBACK_DAYS)
@@ -183,7 +184,7 @@ homeRoutes.get('/me/class-activity', requireAuth, async (c) => {
   const codeById = new Map(mine.map((row) => [row.problemId, row.accepted]))
   const drawById = new Map(drawn.map((row) => [row.problemId, row.passed]))
 
-  return success(c, {
+  return ok({
     className: user.className,
     day: lesson.day,
     source: lesson.source,
@@ -212,5 +213,5 @@ homeRoutes.get('/me/class-activity', requireAuth, async (c) => {
         code: needs?.code ? code : null,
       } satisfies ClassActivityProblem
     }),
-  } satisfies ClassActivity)
+  })
 })

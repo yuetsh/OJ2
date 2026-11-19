@@ -9,7 +9,6 @@ import {
   type AddProblemsToSetResult,
   type AdminProblemSet,
   type AdminProblemSetBadge,
-  type AdminProblemSetList,
   type AdminProblemSetProblem,
 } from '@oj2/contract'
 import { and, asc, count, desc, eq, ilike, inArray, isNull, max, or, sql } from 'drizzle-orm'
@@ -18,13 +17,15 @@ import { Hono } from 'hono'
 import { requireTeacher, type AppEnv } from '../../auth/middleware'
 import type { AuthUser } from '../../auth/session'
 import { db, schema } from '../../db'
-import { failure, parseBody, success } from '../../http'
+import { endpoints } from '../../endpoint'
+import { failure, parseBody } from '../../http'
 import { recalculateBadge, resyncProgress } from '../../services/problemset'
 import { queryInteger } from '../helpers'
 import { sampleUser } from '../../services/users'
 import { ownsOrSuper } from '../../services/permissions'
 
 export const adminProblemSetRoutes = new Hono<AppEnv>()
+const route = endpoints(adminProblemSetRoutes, '/admin')
 
 type BadgeRow = typeof schema.problemsetBadge.$inferSelect
 
@@ -127,7 +128,7 @@ function assignment(requested: string | null, current: { assignedAt: string | nu
 
 // ---------------------------------------------------------------- 专题本体
 
-adminProblemSetRoutes.get('/problem-sets', requireTeacher, async (c) => {
+route('GET /admin/problem-sets', requireTeacher, async (c, ok) => {
   const limit = queryInteger(c.req.query('limit'), 10, { min: 1, max: 250 })
   const offset = queryInteger(c.req.query('offset'), 0, { min: 0 })
   const user = c.get('user')!
@@ -146,13 +147,13 @@ adminProblemSetRoutes.get('/problem-sets', requireTeacher, async (c) => {
     db.select({ value: count() }).from(schema.problemset).where(where),
     db.select().from(schema.problemset).where(where).orderBy(desc(schema.problemset.createTime)).limit(limit).offset(offset),
   ])
-  return success(c, {
+  return ok({
     results: await serializeMany(rows),
     total: totalRows[0]?.value ?? 0,
-  } satisfies AdminProblemSetList)
+  })
 })
 
-adminProblemSetRoutes.post('/problem-sets', requireTeacher, async (c) => {
+route('POST /admin/problem-sets', requireTeacher, async (c, ok) => {
   const parsed = await parseBody(c, createProblemSetRequestSchema)
   if (!parsed.success) return parsed.response
   const period = assignment(parsed.data.assignedUntil, null)
@@ -170,16 +171,16 @@ adminProblemSetRoutes.post('/problem-sets', requireTeacher, async (c) => {
       lastUpdateTime: now,
     })
     .returning()
-  return success(c, await serialize(created!), 201)
+  return ok(await serialize(created!), 201)
 })
 
-adminProblemSetRoutes.get('/problem-sets/:id', requireTeacher, async (c) => {
+route('GET /admin/problem-sets/:id', requireTeacher, async (c, ok) => {
   const row = await loadOwned(c, c.get('user')!)
   if (!row) return failure(c, 404, 'problem-set-not-found', '专题不存在')
-  return success(c, await serialize(row))
+  return ok(await serialize(row))
 })
 
-adminProblemSetRoutes.put('/problem-sets/:id', requireTeacher, async (c) => {
+route('PUT /admin/problem-sets/:id', requireTeacher, async (c, ok) => {
   const row = await loadOwned(c, c.get('user')!)
   if (!row) return failure(c, 404, 'problem-set-not-found', '专题不存在')
   const parsed = await parseBody(c, updateProblemSetRequestSchema)
@@ -197,10 +198,10 @@ adminProblemSetRoutes.put('/problem-sets/:id', requireTeacher, async (c) => {
     })
     .where(eq(schema.problemset.id, row.id))
     .returning()
-  return success(c, await serialize(updated!))
+  return ok(await serialize(updated!))
 })
 
-adminProblemSetRoutes.put('/problem-sets/:id/visibility', requireTeacher, async (c) => {
+route('PUT /admin/problem-sets/:id/visibility', requireTeacher, async (c, ok) => {
   const row = await loadOwned(c, c.get('user')!)
   if (!row) return failure(c, 404, 'problem-set-not-found', '专题不存在')
   // 旧接口是「取反」语义，前端只传 id 不传目标值。保持不变：前端按钮就是个开关
@@ -209,21 +210,21 @@ adminProblemSetRoutes.put('/problem-sets/:id/visibility', requireTeacher, async 
     .set({ visible: !row.visible, lastUpdateTime: new Date().toISOString() })
     .where(eq(schema.problemset.id, row.id))
     .returning()
-  return success(c, await serialize(updated!))
+  return ok(await serialize(updated!))
 })
 
-adminProblemSetRoutes.delete('/problem-sets/:id', requireTeacher, async (c) => {
+route('DELETE /admin/problem-sets/:id', requireTeacher, async (c, ok) => {
   const row = await loadOwned(c, c.get('user')!)
   if (!row) return failure(c, 404, 'problem-set-not-found', '专题不存在')
   // 子表交给库级 CASCADE（0010）：problemset_{badge,problem,progress,submission} 直接连坐，
   // user_badge 经 problemset_badge 二级连坐。原先这里手抄五条 delete 并要求「顺序不能反」。
   await db.delete(schema.problemset).where(eq(schema.problemset.id, row.id))
-  return success(c, null)
+  return ok(null)
 })
 
 // ---------------------------------------------------------------- 专题里的题目
 
-adminProblemSetRoutes.get('/problem-sets/:id/problems', requireTeacher, async (c) => {
+route('GET /admin/problem-sets/:id/problems', requireTeacher, async (c, ok) => {
   const row = await loadOwned(c, c.get('user')!)
   if (!row) return failure(c, 404, 'problem-set-not-found', '专题不存在')
   const rows = await db
@@ -232,8 +233,7 @@ adminProblemSetRoutes.get('/problem-sets/:id/problems', requireTeacher, async (c
     .innerJoin(schema.problem, eq(schema.problemsetProblem.problemId, schema.problem.id))
     .where(eq(schema.problemsetProblem.problemsetId, row.id))
     .orderBy(asc(schema.problemsetProblem.order), asc(schema.problemsetProblem.id))
-  return success(
-    c,
+  return ok(
     rows.map(
       ({ item, problem }) =>
         ({
@@ -254,7 +254,7 @@ adminProblemSetRoutes.get('/problem-sets/:id/problems', requireTeacher, async (c
  * 加题：一次可以给好几个题号（后台搜索框里粘一串「3065 3066 3067」），按给的顺序接在最后。
  * 找不到的、本来就在里面的不报错，分开报回去，前端告诉老师哪几个没加上。
  */
-adminProblemSetRoutes.post('/problem-sets/:id/problems', requireTeacher, async (c) => {
+route('POST /admin/problem-sets/:id/problems', requireTeacher, async (c, ok) => {
   const row = await loadOwned(c, c.get('user')!)
   if (!row) return failure(c, 404, 'problem-set-not-found', '专题不存在')
   const parsed = await parseBody(c, addProblemsToSetRequestSchema)
@@ -293,11 +293,11 @@ adminProblemSetRoutes.post('/problem-sets/:id/problems', requireTeacher, async (
     // 不在 views 里，别因为翻不到显式调用就以为它没做，见 services/problemset.ts）
     await resyncProgress(row.id)
   }
-  return success(c, result, values.length ? 201 : 200)
+  return ok(result, values.length ? 201 : 200)
 })
 
 // 必须注册在 /problems/:itemId 前面：Hono 按注册顺序匹配，order 会被当成 :itemId 吃掉
-adminProblemSetRoutes.put('/problem-sets/:id/problems/order', requireTeacher, async (c) => {
+route('PUT /admin/problem-sets/:id/problems/order', requireTeacher, async (c, ok) => {
   const row = await loadOwned(c, c.get('user')!)
   if (!row) return failure(c, 404, 'problem-set-not-found', '专题不存在')
   const parsed = await parseBody(c, reorderProblemSetProblemsRequestSchema)
@@ -316,10 +316,10 @@ adminProblemSetRoutes.put('/problem-sets/:id/problems/order', requireTeacher, as
         .where(eq(schema.problemsetProblem.id, id))
     }
   })
-  return success(c, null)
+  return ok(null)
 })
 
-adminProblemSetRoutes.put('/problem-sets/:id/problems/:itemId', requireTeacher, async (c) => {
+route('PUT /admin/problem-sets/:id/problems/:itemId', requireTeacher, async (c, ok) => {
   const row = await loadOwned(c, c.get('user')!)
   if (!row) return failure(c, 404, 'problem-set-not-found', '专题不存在')
   const parsed = await parseBody(c, updateProblemInSetRequestSchema, '参数错误')
@@ -332,10 +332,10 @@ adminProblemSetRoutes.put('/problem-sets/:id/problems/:itemId', requireTeacher, 
   if (updated.length === 0) return failure(c, 404, 'problem-not-in-set', '题目不在该专题中')
   // 必做 / 选做变了，分母和「做完」跟着变
   await resyncProgress(row.id)
-  return success(c, null)
+  return ok(null)
 })
 
-adminProblemSetRoutes.delete('/problem-sets/:id/problems/:itemId', requireTeacher, async (c) => {
+route('DELETE /admin/problem-sets/:id/problems/:itemId', requireTeacher, async (c, ok) => {
   const row = await loadOwned(c, c.get('user')!)
   if (!row) return failure(c, 404, 'problem-set-not-found', '专题不存在')
   const deleted = await db
@@ -344,7 +344,7 @@ adminProblemSetRoutes.delete('/problem-sets/:id/problems/:itemId', requireTeache
     .returning({ id: schema.problemsetProblem.id })
   if (deleted.length === 0) return failure(c, 404, 'problem-not-in-set', '题目不在该专题中')
   await resyncProgress(row.id)
-  return success(c, null)
+  return ok(null)
 })
 
 // ---------------------------------------------------------------- 奖章
@@ -382,14 +382,14 @@ async function badgesWithCount(badges: BadgeRow[]) {
   )
 }
 
-adminProblemSetRoutes.get('/problem-sets/:id/badges', requireTeacher, async (c) => {
+route('GET /admin/problem-sets/:id/badges', requireTeacher, async (c, ok) => {
   const row = await loadOwned(c, c.get('user')!)
   if (!row) return failure(c, 404, 'problem-set-not-found', '专题不存在')
   const badges = await db.select().from(schema.problemsetBadge).where(eq(schema.problemsetBadge.problemsetId, row.id)).orderBy(asc(schema.problemsetBadge.id))
-  return success(c, await badgesWithCount(badges))
+  return ok(await badgesWithCount(badges))
 })
 
-adminProblemSetRoutes.post('/problem-sets/:id/badges', requireTeacher, async (c) => {
+route('POST /admin/problem-sets/:id/badges', requireTeacher, async (c, ok) => {
   const row = await loadOwned(c, c.get('user')!)
   if (!row) return failure(c, 404, 'problem-set-not-found', '专题不存在')
   const parsed = await parseBody(c, createProblemSetBadgeRequestSchema)
@@ -403,10 +403,10 @@ adminProblemSetRoutes.post('/problem-sets/:id/badges', requireTeacher, async (c)
     .returning()
   // 新建奖章要立刻补发给已达标的人 —— 旧后端靠 post_save 信号，这里显式调
   await recalculateBadge(created!)
-  return success(c, await badgeWithCount(created!), 201)
+  return ok(await badgeWithCount(created!), 201)
 })
 
-adminProblemSetRoutes.put('/problem-sets/:id/badges/:badgeId', requireTeacher, async (c) => {
+route('PUT /admin/problem-sets/:id/badges/:badgeId', requireTeacher, async (c, ok) => {
   const row = await loadOwned(c, c.get('user')!)
   if (!row) return failure(c, 404, 'problem-set-not-found', '专题不存在')
   const parsed = await parseBody(c, updateProblemSetBadgeRequestSchema)
@@ -418,10 +418,10 @@ adminProblemSetRoutes.put('/problem-sets/:id/badges/:badgeId', requireTeacher, a
     .returning()
   if (!updated) return failure(c, 404, 'badge-not-found', '奖章不存在')
   await recalculateBadge(updated)
-  return success(c, await badgeWithCount(updated))
+  return ok(await badgeWithCount(updated))
 })
 
-adminProblemSetRoutes.delete('/problem-sets/:id/badges/:badgeId', requireTeacher, async (c) => {
+route('DELETE /admin/problem-sets/:id/badges/:badgeId', requireTeacher, async (c, ok) => {
   const row = await loadOwned(c, c.get('user')!)
   if (!row) return failure(c, 404, 'problem-set-not-found', '专题不存在')
   const badgeId = queryInteger(c.req.param('badgeId'), 0, { min: 1 })
@@ -437,5 +437,5 @@ adminProblemSetRoutes.delete('/problem-sets/:id/badges/:badgeId', requireTeacher
   if (!badge) return failure(c, 404, 'badge-not-found', '奖章不存在')
   // 获奖记录随奖章一起没：user_badge.badge_id 是 CASCADE（0010）
   await db.delete(schema.problemsetBadge).where(eq(schema.problemsetBadge.id, badge.id))
-  return success(c, null)
+  return ok(null)
 })

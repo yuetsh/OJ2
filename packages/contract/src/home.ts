@@ -80,3 +80,9 @@ export const lastVisitSchema = z.object({
 export type ClassActivity = z.infer<typeof classActivitySchema>
 export type LastVisit = z.infer<typeof lastVisitSchema>
 export type ClassActivityProblem = z.infer<typeof classActivityProblemSchema>
+
+/** 首页「上次来」「班里在做」两张卡的接口。键的写法和用法见 endpoints.ts */
+export interface HomeEndpoints {
+  'GET /me/last-visit': { response: LastVisit }
+  'GET /me/class-activity': { response: ClassActivity }
+}

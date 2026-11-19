@@ -195,3 +195,22 @@ export function isTutorialDone(progress: { viewCount: number; exerciseTotal: num
   if (progress.exerciseTotal > 0) return progress.exerciseSolved >= progress.exerciseTotal
   return progress.viewCount > 0
 }
+
+/** 公告、题目表情、自学教程与练一练的接口。键的写法和用法见 endpoints.ts */
+export interface ContentEndpoints {
+  'GET /announcements': { query: { limit?: number; offset?: number }; response: AnnouncementList }
+  'GET /announcements/:id': { response: Announcement }
+  'GET /problems/:id/reaction': { response: ReactionState }
+  /** 做对过才能点 */
+  'POST /problems/:id/reaction': { body: SetReactionRequest; response: ReactionState }
+  /** type 不是 c 一律当 python */
+  'GET /tutorials': { query: { type?: 'python' | 'c' }; response: TutorialSummary[] }
+  'GET /tutorials/:id': { response: Tutorial }
+  /** 每篇公开教程一行，没读过的是一行零 */
+  'GET /learn/progress': { query: { type?: 'python' | 'c' }; response: TutorialProgress[] }
+  /** 前端要 keepalive，直接走 authFetch，不经 call */
+  'POST /tutorials/:id/progress': { body: TutorialProgressPing; response: null }
+  /** 同上，前端走 authFetch */
+  'POST /exercises/:id/attempts': { body: ExerciseAttemptRequest; response: null }
+  'GET /tutorials/:id/exercises': { response: Exercise[] }
+}

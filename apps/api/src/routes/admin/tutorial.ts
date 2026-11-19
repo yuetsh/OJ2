@@ -10,7 +10,6 @@ import {
   updateTutorialRequestSchema,
   type AdminExercise,
   type AdminTutorial,
-  type AdminTutorialGroups,
   type AdminTutorialListItem,
   type TutorialProblemCandidate,
 } from '@oj2/contract'
@@ -19,7 +18,8 @@ import { Hono } from 'hono'
 
 import { requireSuperAdmin, type AppEnv } from '../../auth/middleware'
 import { db, schema } from '../../db'
-import { failure, parseBody, success } from '../../http'
+import { endpoints } from '../../endpoint'
+import { failure, parseBody } from '../../http'
 import { exerciseDataError } from '../../services/exercise'
 import {
   MUST_DO_TAG,
@@ -35,6 +35,7 @@ import { queryInteger } from '../helpers'
 import { sampleUser } from '../../services/users'
 
 export const adminTutorialRoutes = new Hono<AppEnv>()
+const route = endpoints(adminTutorialRoutes, '/admin')
 
 async function serializeTutorial(row: { tutorial: typeof schema.tutorial.$inferSelect; user: typeof schema.user.$inferSelect; realName: string | null }) {
   const problems = await tutorialProblems([row.tutorial.id], false)
@@ -73,7 +74,7 @@ function selectTutorial(id: number) {
     .limit(1)
 }
 
-adminTutorialRoutes.get('/tutorials', requireSuperAdmin, async (c) => {
+route('GET /admin/tutorials', requireSuperAdmin, async (c, ok) => {
   const [rows, readerRows] = await Promise.all([
     db
       .select({
@@ -117,17 +118,17 @@ adminTutorialRoutes.get('/tutorials', requireSuperAdmin, async (c) => {
       }) satisfies AdminTutorialListItem,
   )
   // 分组返回，形状对齐旧 TutorialAdminAPI.get
-  return success(c, {
+  return ok({
     python: all.filter((item) => item.type === 'python'),
     c: all.filter((item) => item.type === 'c'),
-  } satisfies AdminTutorialGroups)
+  })
 })
 
 /**
  * 拖动排序：把这一串 id 的 order 依次改成 1、2、3……
  * 路径不放在 `/tutorials/` 下，理由同 learn.ts 顶上那段：`/tutorials/:id` 会先吃掉它。
  */
-adminTutorialRoutes.put('/tutorial-order', requireSuperAdmin, async (c) => {
+route('PUT /admin/tutorial-order', requireSuperAdmin, async (c, ok) => {
   const parsed = await parseBody(c, reorderTutorialsRequestSchema)
   if (!parsed.success) return parsed.response
   const ids = parsed.data.ids
@@ -140,11 +141,11 @@ adminTutorialRoutes.put('/tutorial-order', requireSuperAdmin, async (c) => {
         .where(eq(schema.tutorial.id, id))
     }
   })
-  return success(c, null)
+  return ok(null)
 })
 
 /** 项目改名：这门课里挂在旧名字下的教程一起改 */
-adminTutorialRoutes.put('/tutorial-projects', requireSuperAdmin, async (c) => {
+route('PUT /admin/tutorial-projects', requireSuperAdmin, async (c, ok) => {
   const parsed = await parseBody(c, renameTutorialProjectRequestSchema)
   if (!parsed.success) return parsed.response
   const { type, from, to } = parsed.data
@@ -152,14 +153,14 @@ adminTutorialRoutes.put('/tutorial-projects', requireSuperAdmin, async (c) => {
     .update(schema.tutorial)
     .set({ project: to })
     .where(and(eq(schema.tutorial.type, type), eq(schema.tutorial.project, from)))
-  return success(c, null)
+  return ok(null)
 })
 
 /**
  * 给一课挑题的候选。不带关键字列出全部必会题；带关键字按题号、标题找，
  * 必会题排在前面。只给公开题库里的题（比赛题学生点不进去）。
  */
-adminTutorialRoutes.get('/tutorial-problem-candidates', requireSuperAdmin, async (c) => {
+route('GET /admin/tutorial-problem-candidates', requireSuperAdmin, async (c, ok) => {
   const keyword = c.req.query('keyword')?.trim() ?? ''
   const pattern = `%${keyword.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`
   const rows = await db
@@ -180,8 +181,7 @@ adminTutorialRoutes.get('/tutorial-problem-candidates', requireSuperAdmin, async
     )
     .orderBy(desc(sql`${schema.problem.displayId} = ${keyword}`), desc(mustDoColumn), asc(schema.problem.displayId))
     .limit(keyword ? 20 : 60)
-  return success(
-    c,
+  return ok(
     rows.map(
       (row) =>
         ({
@@ -192,7 +192,7 @@ adminTutorialRoutes.get('/tutorial-problem-candidates', requireSuperAdmin, async
   )
 })
 
-adminTutorialRoutes.post('/tutorials', requireSuperAdmin, async (c) => {
+route('POST /admin/tutorials', requireSuperAdmin, async (c, ok) => {
   const parsed = await parseBody(c, createTutorialRequestSchema)
   if (!parsed.success) return parsed.response
   const now = new Date().toISOString()
@@ -208,16 +208,16 @@ adminTutorialRoutes.post('/tutorials', requireSuperAdmin, async (c) => {
     })
     .returning({ id: schema.tutorial.id })
   const [row] = await selectTutorial(created!.id)
-  return success(c, await serializeTutorial(row!), 201)
+  return ok(await serializeTutorial(row!), 201)
 })
 
-adminTutorialRoutes.get('/tutorials/:id', requireSuperAdmin, async (c) => {
+route('GET /admin/tutorials/:id', requireSuperAdmin, async (c, ok) => {
   const [row] = await selectTutorial(queryInteger(c.req.param('id'), 0, { min: 1 }))
   if (!row) return failure(c, 404, 'tutorial-not-found', 'Tutorial does not exist')
-  return success(c, await serializeTutorial(row))
+  return ok(await serializeTutorial(row))
 })
 
-adminTutorialRoutes.put('/tutorials/:id', requireSuperAdmin, async (c) => {
+route('PUT /admin/tutorials/:id', requireSuperAdmin, async (c, ok) => {
   const id = queryInteger(c.req.param('id'), 0, { min: 1 })
   const parsed = await parseBody(c, updateTutorialRequestSchema)
   if (!parsed.success) return parsed.response
@@ -235,10 +235,10 @@ adminTutorialRoutes.put('/tutorials/:id', requireSuperAdmin, async (c) => {
     .returning({ id: schema.tutorial.id })
   if (updated.length === 0) return failure(c, 404, 'tutorial-not-found', 'Tutorial does not exist')
   const [row] = await selectTutorial(id)
-  return success(c, await serializeTutorial(row!))
+  return ok(await serializeTutorial(row!))
 })
 
-adminTutorialRoutes.put('/tutorials/:id/visibility', requireSuperAdmin, async (c) => {
+route('PUT /admin/tutorials/:id/visibility', requireSuperAdmin, async (c, ok) => {
   const id = queryInteger(c.req.param('id'), 0, { min: 1 })
   const parsed = await parseBody(c, setTutorialVisibilityRequestSchema, 'isPublic is required')
   if (!parsed.success) return parsed.response
@@ -250,11 +250,11 @@ adminTutorialRoutes.put('/tutorials/:id/visibility', requireSuperAdmin, async (c
     .returning({ id: schema.tutorial.id })
   if (updated.length === 0) return failure(c, 404, 'tutorial-not-found', 'Tutorial does not exist')
   const [row] = await selectTutorial(id)
-  return success(c, await serializeTutorial(row!))
+  return ok(await serializeTutorial(row!))
 })
 
 /** 一课挂哪几道题：整串替换，顺序就是数组顺序 */
-adminTutorialRoutes.put('/tutorials/:id/problems', requireSuperAdmin, async (c) => {
+route('PUT /admin/tutorials/:id/problems', requireSuperAdmin, async (c, ok) => {
   const id = queryInteger(c.req.param('id'), 0, { min: 1 })
   const parsed = await parseBody(c, setTutorialProblemsRequestSchema)
   if (!parsed.success) return parsed.response
@@ -276,17 +276,17 @@ adminTutorialRoutes.put('/tutorials/:id/problems', requireSuperAdmin, async (c) 
       await tx.insert(schema.tutorialProblem).values(problemIds.map((problemId, index) => ({ tutorialId: id, problemId, order: index })))
     }
   })
-  return success(c, await serializeTutorial(row))
+  return ok(await serializeTutorial(row))
 })
 
-adminTutorialRoutes.delete('/tutorials/:id', requireSuperAdmin, async (c) => {
+route('DELETE /admin/tutorials/:id', requireSuperAdmin, async (c, ok) => {
   const id = queryInteger(c.req.param('id'), 0, { min: 1 })
   // 练习、学习留痕、挂的题都随教程一起没：exercise / tutorial_progress / tutorial_problem
   // 的 tutorial_id 都是库级 CASCADE。**加子表时要回来想一遍该 CASCADE 还是该拦住**，
   // 别默认新表会自己连坐 —— 0010 只改了当时存在的那批外键。
   const deleted = await db.delete(schema.tutorial).where(eq(schema.tutorial.id, id)).returning({ id: schema.tutorial.id })
   if (deleted.length === 0) return failure(c, 404, 'tutorial-not-found', 'Tutorial does not exist')
-  return success(c, null)
+  return ok(null)
 })
 
 // ---------------------------------------------------------------- 练习
@@ -307,19 +307,16 @@ const attemptUsersColumn = sql<number>`(
 
 // 练习挂在教程下，路径嵌套 —— 旧后端是 ?tutorial_id= 查询参数，
 // 但它本来就是一对多的从属关系，嵌套路径更贴事实，也省掉「忘了传 tutorial_id」这类错误
-adminTutorialRoutes.get('/tutorials/:id/exercises', requireSuperAdmin, async (c) => {
+route('GET /admin/tutorials/:id/exercises', requireSuperAdmin, async (c, ok) => {
   const rows = await db
     .select({ exercise: schema.exercise, attemptUsers: attemptUsersColumn })
     .from(schema.exercise)
     .where(eq(schema.exercise.tutorialId, queryInteger(c.req.param('id'), 0, { min: 1 })))
     .orderBy(asc(schema.exercise.order), asc(schema.exercise.id))
-  return success(
-    c,
-    rows.map((row) => serializeExercise(row.exercise, row.attemptUsers)),
-  )
+  return ok(rows.map((row) => serializeExercise(row.exercise, row.attemptUsers)))
 })
 
-adminTutorialRoutes.post('/exercises', requireSuperAdmin, async (c) => {
+route('POST /admin/exercises', requireSuperAdmin, async (c, ok) => {
   const parsed = await parseBody(c, createExerciseRequestSchema)
   if (!parsed.success) return parsed.response
   const [tutorial] = await db.select({ id: schema.tutorial.id }).from(schema.tutorial).where(eq(schema.tutorial.id, parsed.data.tutorialId)).limit(1)
@@ -336,10 +333,10 @@ adminTutorialRoutes.post('/exercises', requireSuperAdmin, async (c) => {
       createdAt: new Date().toISOString(),
     })
     .returning()
-  return success(c, serializeExercise(created!, 0), 201)
+  return ok(serializeExercise(created!, 0), 201)
 })
 
-adminTutorialRoutes.put('/exercises/:id', requireSuperAdmin, async (c) => {
+route('PUT /admin/exercises/:id', requireSuperAdmin, async (c, ok) => {
   const parsed = await parseBody(c, updateExerciseRequestSchema)
   if (!parsed.success) return parsed.response
   const dataError = exerciseDataError(parsed.data.type, parsed.data.data)
@@ -363,14 +360,14 @@ adminTutorialRoutes.put('/exercises/:id', requireSuperAdmin, async (c) => {
     return serializeExercise(updated, attempted?.value ?? 0)
   })
   if (!result) return failure(c, 404, 'exercise-not-found', 'Exercise does not exist')
-  return success(c, result)
+  return ok(result)
 })
 
-adminTutorialRoutes.delete('/exercises/:id', requireSuperAdmin, async (c) => {
+route('DELETE /admin/exercises/:id', requireSuperAdmin, async (c, ok) => {
   const deleted = await db
     .delete(schema.exercise)
     .where(eq(schema.exercise.id, queryInteger(c.req.param('id'), 0, { min: 1 })))
     .returning({ id: schema.exercise.id })
   if (deleted.length === 0) return failure(c, 404, 'exercise-not-found', 'Exercise does not exist')
-  return success(c, null)
+  return ok(null)
 })

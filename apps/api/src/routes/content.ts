@@ -3,22 +3,19 @@ import {
   reactionKeySchema,
   setReactionRequestSchema,
   tutorialProgressPingSchema,
-  type Announcement,
-  type AnnouncementList,
   type AnnouncementListItem,
   type Exercise,
   type ReactionCounts,
   type ReactionState,
-  type Tutorial,
   type TutorialProgress,
-  type TutorialSummary,
 } from '@oj2/contract'
 import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 
 import { optionalAuth, requireAuth, type AppEnv } from '../auth/middleware'
 import { db, schema } from '../db'
-import { failure, parseBody, success } from '../http'
+import { endpoints } from '../endpoint'
+import { failure, parseBody } from '../http'
 import { JudgeStatus } from '../judge/status'
 import { problemStates } from '../services/problem-progress'
 import { tutorialProblems } from '../services/tutorial'
@@ -27,8 +24,9 @@ import { queryInteger } from './helpers'
 import { sampleUser } from '../services/users'
 
 export const contentRoutes = new Hono<AppEnv>()
+const route = endpoints(contentRoutes)
 
-contentRoutes.get('/announcements', async (c) => {
+route('GET /announcements', async (c, ok) => {
   const limit = queryInteger(c.req.query('limit'), 10, { min: 1, max: 250 })
   const offset = queryInteger(c.req.query('offset'), 0, { min: 0 })
   const [totalRows, rows] = await Promise.all([
@@ -47,7 +45,7 @@ contentRoutes.get('/announcements', async (c) => {
       .limit(limit)
       .offset(offset),
   ])
-  return success(c, {
+  return ok({
     results: rows.map(
       ({ announcement, user, realName }) =>
         ({
@@ -61,10 +59,10 @@ contentRoutes.get('/announcements', async (c) => {
         }) satisfies AnnouncementListItem,
     ),
     total: totalRows[0]?.value ?? 0,
-  } satisfies AnnouncementList)
+  })
 })
 
-contentRoutes.get('/announcements/:id', async (c) => {
+route('GET /announcements/:id', async (c, ok) => {
   const id = queryInteger(c.req.param('id'), 0, { min: 1 })
   const [row] = await db
     .select({
@@ -78,7 +76,7 @@ contentRoutes.get('/announcements/:id', async (c) => {
     .where(and(eq(schema.announcement.id, id), eq(schema.announcement.visible, true)))
     .limit(1)
   if (!row) return failure(c, 404, 'announcement-not-found', 'Announcement does not exist')
-  return success(c, {
+  return ok({
     id: row.announcement.id,
     title: row.announcement.title,
     tag: row.announcement.tag,
@@ -87,7 +85,7 @@ contentRoutes.get('/announcements/:id', async (c) => {
     createdBy: sampleUser(row.user, row.realName),
     createTime: row.announcement.createTime,
     lastUpdateTime: row.announcement.lastUpdateTime,
-  } satisfies Announcement)
+  })
 })
 
 async function reactionState(problemId: number, userId: number) {
@@ -109,12 +107,12 @@ async function reactionState(problemId: number, userId: number) {
   return { mine: mine.type, counts } satisfies ReactionState
 }
 
-contentRoutes.get('/problems/:id/reaction', requireAuth, async (c) => {
+route('GET /problems/:id/reaction', requireAuth, async (c, ok) => {
   const problemId = queryInteger(c.req.param('id'), 0, { min: 1 })
-  return success(c, await reactionState(problemId, c.get('user')!.id))
+  return ok(await reactionState(problemId, c.get('user')!.id))
 })
 
-contentRoutes.post('/problems/:id/reaction', requireAuth, async (c) => {
+route('POST /problems/:id/reaction', requireAuth, async (c, ok) => {
   const problemId = queryInteger(c.req.param('id'), 0, { min: 1 })
   const parsed = await parseBody(c, setReactionRequestSchema, 'Invalid reaction')
   if (!parsed.success) return parsed.response
@@ -150,10 +148,10 @@ contentRoutes.post('/problems/:id/reaction', requireAuth, async (c) => {
     .onConflictDoNothing({
       target: [schema.reaction.problemId, schema.reaction.userId],
     })
-  return success(c, await reactionState(problemId, user.id))
+  return ok(await reactionState(problemId, user.id))
 })
 
-contentRoutes.get('/tutorials', async (c) => {
+route('GET /tutorials', async (c, ok) => {
   const type = c.req.query('type') === 'c' ? 'c' : 'python'
   const rows = await db
     .select({
@@ -164,10 +162,10 @@ contentRoutes.get('/tutorials', async (c) => {
     .from(schema.tutorial)
     .where(and(eq(schema.tutorial.isPublic, true), eq(schema.tutorial.type, type)))
     .orderBy(asc(schema.tutorial.order))
-  return success(c, rows satisfies TutorialSummary[])
+  return ok(rows)
 })
 
-contentRoutes.get('/tutorials/:id', optionalAuth, async (c) => {
+route('GET /tutorials/:id', optionalAuth, async (c, ok) => {
   const id = queryInteger(c.req.param('id'), 0, { min: 1 })
   const user = c.get('user')
   const [row] = await db
@@ -183,7 +181,7 @@ contentRoutes.get('/tutorials/:id', optionalAuth, async (c) => {
     .limit(1)
   if (!row) return failure(c, 404, 'tutorial-not-found', 'Tutorial does not exist')
   const [problems, states] = await Promise.all([tutorialProblems([id], true), user ? problemStates(user.id) : null])
-  return success(c, {
+  return ok({
     id: row.tutorial.id,
     title: row.tutorial.title,
     project: row.tutorial.project,
@@ -201,7 +199,7 @@ contentRoutes.get('/tutorials/:id', optionalAuth, async (c) => {
     createdBy: sampleUser(row.user, row.realName),
     createdAt: row.tutorial.createdAt,
     updatedAt: row.tutorial.updatedAt,
-  } satisfies Tutorial)
+  })
 })
 
 // ---------------------------------------------------------------- 自学留痕
@@ -213,7 +211,7 @@ contentRoutes.get('/tutorials/:id', optionalAuth, async (c) => {
  * `/tutorials/:id` 就在上面几行，`/tutorials/progress` 会被它整个吃掉，而且不报错
  * ——`queryInteger("progress")` 回落成 0，学生只会看到一个「教程不存在」。
  */
-contentRoutes.get('/learn/progress', requireAuth, async (c) => {
+route('GET /learn/progress', requireAuth, async (c, ok) => {
   const user = c.get('user')!
   const type = c.req.query('type') === 'c' ? 'c' : 'python'
   const visible = and(eq(schema.tutorial.type, type), eq(schema.tutorial.isPublic, true))
@@ -247,8 +245,7 @@ contentRoutes.get('/learn/progress', requireAuth, async (c) => {
   ])
   const exercises = new Map(exerciseRows.map((row) => [row.tutorialId, row]))
 
-  return success(
-    c,
+  return ok(
     rows.map(
       (row) =>
         ({
@@ -271,7 +268,7 @@ contentRoutes.get('/learn/progress', requireAuth, async (c) => {
  * 未登录一律 401 而不是静默丢弃 —— 教程本身保持免登录可读，前端只在登录后才调它，
  * 真收到匿名请求说明前端判断错了，得让它响。
  */
-contentRoutes.post('/tutorials/:id/progress', requireAuth, async (c) => {
+route('POST /tutorials/:id/progress', requireAuth, async (c, ok) => {
   const user = c.get('user')!
   const id = queryInteger(c.req.param('id'), 0, { min: 1 })
   const parsed = await parseBody(c, tutorialProgressPingSchema, 'Invalid progress payload')
@@ -305,7 +302,7 @@ contentRoutes.post('/tutorials/:id/progress', requireAuth, async (c) => {
         lastViewedAt: now,
       },
     })
-  return success(c, null)
+  return ok(null)
 })
 
 /**
@@ -318,7 +315,7 @@ contentRoutes.post('/tutorials/:id/progress', requireAuth, async (c) => {
  * 做对之后的重复提交只更新时间，不再累加 —— 学生做对后再点几下提交，
  * 不该把「他试了几次」这个数字变大。
  */
-contentRoutes.post('/exercises/:id/attempts', requireAuth, async (c) => {
+route('POST /exercises/:id/attempts', requireAuth, async (c, ok) => {
   const user = c.get('user')!
   const id = queryInteger(c.req.param('id'), 0, { min: 1 })
   const parsed = await parseBody(c, exerciseAttemptRequestSchema, 'Invalid attempt payload')
@@ -373,10 +370,10 @@ contentRoutes.post('/exercises/:id/attempts', requireAuth, async (c) => {
         lastAttemptAt: now,
       },
     })
-  return success(c, null)
+  return ok(null)
 })
 
-contentRoutes.get('/tutorials/:id/exercises', optionalAuth, async (c) => {
+route('GET /tutorials/:id/exercises', optionalAuth, async (c, ok) => {
   const id = queryInteger(c.req.param('id'), 0, { min: 1 })
   const user = c.get('user')
   const [tutorial] = await db
@@ -395,8 +392,7 @@ contentRoutes.get('/tutorials/:id/exercises', optionalAuth, async (c) => {
     .leftJoin(schema.exerciseAttempt, and(eq(schema.exerciseAttempt.exerciseId, schema.exercise.id), eq(schema.exerciseAttempt.userId, user?.id ?? 0)))
     .where(eq(schema.exercise.tutorialId, id))
     .orderBy(asc(schema.exercise.order))
-  return success(
-    c,
+  return ok(
     rows.map(
       ({ exercise: row, solved }) =>
         ({
