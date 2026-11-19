@@ -9,6 +9,7 @@
  *
  * handler 只能回 `ok()` 或 `failure()` 造的响应（接口表里标了 RawResponse 的除外，那种自己
  * `new Response`），所以「回了个别的形状」在编译期就过不去，不必再写 `satisfies XxxType`。
+ * 多字段也不行，不管多深、是不是字面量（见下面 NoExtraKeys）。
  *
  * 后台的路由器挂在 `/api/admin` 下：`endpoints(adminXxxRoutes, '/admin')`，键照样写全
  * （`'GET /admin/labelings'`），注册时去掉前缀 —— 键就是前端请求的那个地址，两边一字不差。
@@ -31,9 +32,43 @@ type RoutePath<K extends EndpointKey, P extends Prefix> = EndpointPath<K> extend
 
 type Reply<K extends EndpointKey> = EndpointResponse<K> extends RawResponse ? Response : Ok<EndpointResponse<K>> | Failure
 
+/**
+ * 出参不许比约定多字段，**任意深度**。TS 自己只对直接写出来的对象字面量查多余字段：
+ * `ok(rows.map(serialize))` 里 serialize 多回一个字段它不报（结构类型），后台公告列表就是这么把
+ * 8MB 正文漏发下去的。这里把实际数据里约定没有的键映射成 `{ __EXTRA_KEY__: 键名 }`，对不上就是
+ * 编译错误，报错信息里搜 `__EXTRA_KEY__` 就知道多了哪个键。
+ *
+ * - 约定是联合类型时，键只要在任一成员里有就算对（不精确，但不误报）
+ * - `Record<string, …>` 这种索引签名的键不查：键是数据决定的（题目模板按语言），类型上说不清
+ * - 约定那一层是 unknown / 非对象时整层放行（JSONB 原文的形状真相在写入侧，见 CLAUDE.md）
+ */
+type Leaf = string | number | boolean | bigint | symbol | null | undefined | Date
+type AnyKey<S> = S extends object ? keyof S : never
+type AnyValue<S, Key> = S extends object ? (Key extends keyof S ? S[Key] : never) : never
+type ArrayItem<S> = S extends readonly (infer Item)[] ? Item : never
+type NoExtraKeys<S, T> = T extends Leaf
+  ? T
+  : T extends readonly (infer Item)[]
+    ? [ArrayItem<S>] extends [never]
+      ? T
+      : NoExtraKeys<ArrayItem<S>, Item>[]
+    : T extends object
+      ? [Extract<S, object>] extends [never]
+        ? T
+        : {
+            [Key in keyof T]: string extends Key
+              ? T[Key]
+              : number extends Key
+                ? T[Key]
+                : Key extends AnyKey<S>
+                  ? NoExtraKeys<AnyValue<S, Key>, T[Key]>
+                  : { __EXTRA_KEY__: Key }
+          }
+      : T
+
 type Handler<E extends AppEnv, K extends EndpointKey, P extends Prefix> = (
   c: Context<E, RoutePath<K, P>>,
-  ok: (data: EndpointResponse<K>, status?: 200 | 201) => Ok<EndpointResponse<K>>,
+  ok: <D extends EndpointResponse<K>>(data: D & NoExtraKeys<EndpointResponse<K>, D>, status?: 200 | 201) => Ok<EndpointResponse<K>>,
 ) => Reply<K> | Promise<Reply<K>>
 
 /** 键一律是「方法 空格 路径」，接口表的类型已经保证了 */

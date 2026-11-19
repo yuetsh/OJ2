@@ -57,9 +57,9 @@ handler 只能回 `ok()` / `failure()`（标了 `RawResponse` 的除外）。前
 
 - 比赛那几个路由器是 `Hono<ContestEnv>`，`endpoints()` 跟着它走，`c.get('contest')` 直接拿。
 - handler 的第二个参数叫 `ok`，handler 里别再起同名局部变量。
-- **`ok()` 只对字面量做多余字段检查**：`ok(rows.map(serialize))` 这种传变量的，`serialize` 多回一个
-  字段 tsc 不报（结构类型）。列表要比详情少字段的，在 map 里逐个字段写、带 `satisfies 列表项类型`
-  —— 后台公告列表就是这么把 8MB 正文漏发下去的。
+- **出参多一个字段也编译不过**，不管多深、是不是字面量（`endpoint.ts` 的 `NoExtraKeys`）。TS 自己只查
+  字面量，`ok(rows.map(serialize))` 里多回的字段原来是漏网的 —— 后台公告列表就是这么把 8MB 正文漏发下去的。
+  报错信息里搜 `__EXTRA_KEY__` 能看到多了哪个键。`Record<string, …>` 的键和契约里 unknown 的那层不查。
 
 ## 出参不 `parse`，用 `satisfies`
 

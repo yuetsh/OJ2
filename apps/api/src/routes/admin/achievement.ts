@@ -33,7 +33,8 @@ function serialize(row: typeof schema.achievement.$inferSelect) {
 }
 
 /** 下拉框的可选项就是代码里注册了什么，见 services/achievement-metrics.ts 的说明 */
-route('GET /admin/achievement-metrics', requireSuperAdmin, (_c, ok) => ok(ACHIEVEMENT_METRICS))
+// meta 是后端结算顺序用的，下拉框用不着
+route('GET /admin/achievement-metrics', requireSuperAdmin, (_c, ok) => ok(ACHIEVEMENT_METRICS.map(({ key, name, helpText }) => ({ key, name, helpText }))))
 
 route('GET /admin/achievements', requireSuperAdmin, async (c, ok) => {
   const rows = await db.select().from(schema.achievement).orderBy(asc(schema.achievement.order), asc(schema.achievement.id))
