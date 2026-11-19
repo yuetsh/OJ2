@@ -184,8 +184,18 @@ async function markScanned(problemId: number, language: string, ids: string[]) {
 
 // ---------------------------------------------------------------- 出题页保存
 
+/**
+ * 规则的比较键：每条规则按键名排序后再序列化。不能直接 JSON.stringify —— 库里的
+ * jsonb 会把对象键重排（短键在前，`{ max, engine, target }`），zod 解析出来的入参又是
+ * schema 的顺序（`{ engine, target, max }`），同一条规则两边序列化不一样。2026-11-19 之前
+ * 就是这样：带 max / min / label 的挑战，出题页每保存一次就换一个新 id，做到记录全靠补扫重建。
+ */
+function rulesKey(rules: AstRule[]) {
+  return JSON.stringify(rules.map((rule) => Object.fromEntries(Object.entries(rule).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))))
+}
+
 function sameRules(a: AstRule[], b: AstRule[]) {
-  return JSON.stringify(a) === JSON.stringify(b)
+  return rulesKey(a) === rulesKey(b)
 }
 
 /**
@@ -514,11 +524,11 @@ export async function challengeSuggestions(
     break
   }
 
-  const taken = existing.map((c) => JSON.stringify(c.rules))
+  const taken = existing.map((c) => rulesKey(c.rules))
   return {
     acCount,
     suggestions: suggestions
-      .filter((s) => !taken.includes(JSON.stringify(s.rules)))
+      .filter((s) => !taken.includes(rulesKey(s.rules)))
       .sort((a, b) => b.did - a.did)
       .slice(0, 12),
   }
