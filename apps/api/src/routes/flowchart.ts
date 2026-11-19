@@ -4,11 +4,7 @@ import {
   displayName,
   createFlowchartRequestSchema,
   isFlowchartPass,
-  type CreateFlowchartResponse,
-  type FlowchartScores,
-  type FlowchartList,
   type FlowchartListItem,
-  type FlowchartStatistics,
   type FlowchartSubmission,
   NO_CLASS,
   STUDENT_ROLES,
@@ -20,7 +16,8 @@ import { requireAuth, requireTeacher, type AppEnv } from '../auth/middleware'
 import type { AuthUser } from '../auth/session'
 import { config } from '../config'
 import { db, schema } from '../db'
-import { failure, readJson, success } from '../http'
+import { endpoints } from '../endpoint'
+import { failure, readJson } from '../http'
 import { flowchartQueue } from '../queue'
 import { getBooleanOption } from '../services/options'
 import { problemSetLockCutoffs, recordSolvedAndNotify } from '../services/problemset'
@@ -34,6 +31,7 @@ import { asRecord, parseDisplayIds, rounded } from '../util'
 import { queryInteger } from './helpers'
 
 export const flowchartRoutes = new Hono<AppEnv>()
+const route = endpoints(flowchartRoutes)
 
 // AI 评分单独一个限流桶，与代码提交的 `throttling:user:<id>` 分开计数
 function flowchartThrottleKey(userId: number) {
@@ -112,7 +110,7 @@ function flowchartData(flowchart: typeof schema.flowchartSubmission.$inferSelect
   } satisfies FlowchartSubmission
 }
 
-flowchartRoutes.post('/flowcharts', requireAuth, async (c) => {
+route('POST /flowcharts', requireAuth, async (c, ok) => {
   const parsed = await readJson(c, createFlowchartRequestSchema)
   if (!parsed.success || JSON.stringify(parsed.data?.flowchartData ?? {}).length > 500 * 1024) {
     return failure(c, 400, 'invalid-request', parsed.error?.issues[0]?.message ?? 'Flowchart data is too large')
@@ -164,7 +162,7 @@ flowchartRoutes.post('/flowcharts', requireAuth, async (c) => {
       await recordSolvedAndNotify(userId, problem.id, now)
     }
     // 前端订阅这一条时，WebSocket 那边按库里的状态回放「评完了」
-    return success(c, { submissionId: id, status: 'pending' } satisfies CreateFlowchartResponse, 201)
+    return ok({ submissionId: id, status: 'pending' }, 201)
   }
   // 限流：每次提交都会触发一次外部 AI 调用，是和判题沙箱同级的有限资源。
   // 身份前缀单独开一个桶，**不能**直接用 user id —— 那是代码提交在用的桶，
@@ -198,7 +196,7 @@ flowchartRoutes.post('/flowcharts', requireAuth, async (c) => {
     await db.update(schema.flowchartSubmission).set({ status: 3 }).where(eq(schema.flowchartSubmission.id, id))
     return failure(c, 502, 'queue-unavailable', 'Evaluation queue is unavailable')
   }
-  return success(c, { submissionId: id, status: 'pending' } satisfies CreateFlowchartResponse, 201)
+  return ok({ submissionId: id, status: 'pending' }, 201)
 })
 
 /**
@@ -295,7 +293,7 @@ const flowchartListColumns = {
   },
 }
 
-flowchartRoutes.get('/flowcharts', requireAuth, async (c) => {
+route('GET /flowcharts', requireAuth, async (c, ok) => {
   const user = c.get('user')!
   const limit = queryInteger(c.req.query('limit'), 10, { min: 1, max: 250 })
   const offset = queryInteger(c.req.query('offset'), 0, { min: 0 })
@@ -306,7 +304,7 @@ flowchartRoutes.get('/flowcharts', requireAuth, async (c) => {
   // submission_list_show_all 时非管理员看不到列表。流程图这边一直漏了这道门，
   // 学生把语言切成「流程图」、用户名随便填一个字就能翻出全班的 AI 评分。
   if (!(await getBooleanOption('submission_list_show_all', true)) && !isAdminRole(user)) {
-    return success(c, { results: [], total: 0, unknownProblems: [] } satisfies FlowchartList)
+    return ok({ results: [], total: 0, unknownProblems: [] })
   }
   // 「只看自己」盖过用户名；普通学生不填用户名时也只看自己
   const className = c.req.query('className')?.trim()
@@ -341,7 +339,7 @@ flowchartRoutes.get('/flowcharts', requireAuth, async (c) => {
     user,
     rows.map((row) => row.flowchart),
   )
-  return success(c, {
+  return ok({
     results: rows.map(
       ({ flowchart, username, className, problem }) =>
         ({
@@ -363,7 +361,7 @@ flowchartRoutes.get('/flowcharts', requireAuth, async (c) => {
     ),
     total: totalRows[0]?.value ?? 0,
     unknownProblems,
-  } satisfies FlowchartList)
+  })
 })
 
 const FLOWCHART_COMPLETED = 2
@@ -391,7 +389,7 @@ const WORDCLOUD_TEXT_LIMIT = 3000
 /** 「每人最好的一次」最多给多少人。快照里有流程图的学生一共 203 人 */
 const PEOPLE_LIMIT = 500
 
-flowchartRoutes.get('/flowcharts/statistics', requireTeacher, async (c) => {
+route('GET /flowcharts/statistics', requireTeacher, async (c, ok) => {
   const end = c.req.query('end')?.trim()
   if (!end) return failure(c, 400, 'invalid-request', 'end is required')
   const start = c.req.query('start')?.trim()
@@ -543,7 +541,7 @@ flowchartRoutes.get('/flowcharts/statistics', requireTeacher, async (c) => {
   }))
 
   if (!totals || totals.total === 0) {
-    return success(c, {
+    return ok({
       totalCount: 0,
       avgScore: 0,
       gradeDistribution: {},
@@ -561,7 +559,7 @@ flowchartRoutes.get('/flowcharts/statistics', requireTeacher, async (c) => {
       people: [],
       peopleTruncated: false,
       problemCount: displayIds.length,
-    } satisfies FlowchartStatistics)
+    })
   }
 
   const gradeDistribution: Record<string, number> = {}
@@ -618,7 +616,7 @@ flowchartRoutes.get('/flowcharts/statistics', requireTeacher, async (c) => {
   }
 
   const submitted = new Set(submittedRows.map((row) => row.userId))
-  return success(c, {
+  return ok({
     totalCount: totals.total,
     avgScore: totals.scoreCount ? rounded(totals.scoreSum / totals.scoreCount, 1) : 0,
     gradeDistribution,
@@ -639,10 +637,10 @@ flowchartRoutes.get('/flowcharts/statistics', requireTeacher, async (c) => {
     people,
     peopleTruncated,
     problemCount: displayIds.length,
-  } satisfies FlowchartStatistics)
+  })
 })
 
-flowchartRoutes.get('/flowcharts/:id', requireAuth, async (c) => {
+route('GET /flowcharts/:id', requireAuth, async (c, ok) => {
   const [row] = await db
     .select({
       flowchart: schema.flowchartSubmission,
@@ -657,10 +655,10 @@ flowchartRoutes.get('/flowcharts/:id', requireAuth, async (c) => {
   const user = c.get('user')!
   if (!row || !canView(user, row.flowchart, row.problem, await cutoffsFor(user, [row.flowchart])))
     return failure(c, 404, 'flowchart-not-found', 'Submission does not exist')
-  return success(c, flowchartData(row.flowchart, row.username, await previousCases(row.flowchart)))
+  return ok(flowchartData(row.flowchart, row.username, await previousCases(row.flowchart)))
 })
 
-flowchartRoutes.post('/flowcharts/:id/retry', requireAuth, async (c) => {
+route('POST /flowcharts/:id/retry', requireAuth, async (c, ok) => {
   const user = c.get('user')!
   const [row] = await db
     .select({ flowchart: schema.flowchartSubmission, problem: schema.problem })
@@ -707,10 +705,10 @@ flowchartRoutes.post('/flowcharts/:id/retry', requireAuth, async (c) => {
     await db.update(schema.flowchartSubmission).set({ status: 3 }).where(eq(schema.flowchartSubmission.id, row.flowchart.id))
     return failure(c, 502, 'queue-unavailable', 'Evaluation queue is unavailable')
   }
-  return success(c, {
+  return ok({
     submissionId: row.flowchart.id,
     status: 'pending',
-  } satisfies CreateFlowchartResponse)
+  })
 })
 
 /**
@@ -745,10 +743,10 @@ async function myEvaluatedFlowcharts(user: AuthUser, problemId: number) {
  * 历次分数：结果页签上那一排「C → B → A」。原来的 history 一次只给一条，
  * 要看走势得一页一页翻（它和 current 已经删了）。`hidden` 是被专题闸门藏起来的次数，界面上给一句说明。
  */
-flowchartRoutes.get('/problems/:id/flowchart/scores', requireAuth, async (c) => {
+route('GET /problems/:id/flowchart/scores', requireAuth, async (c, ok) => {
   const problemId = queryInteger(c.req.param('id'), 0, { min: 1 })
   const { visible, hidden } = await myEvaluatedFlowcharts(c.get('user')!, problemId)
-  return success(c, {
+  return ok({
     scores: visible.map((flowchart) => ({
       id: flowchart.id,
       score: flowchart.aiScore ?? 0,
@@ -756,5 +754,5 @@ flowchartRoutes.get('/problems/:id/flowchart/scores', requireAuth, async (c) => 
       createTime: flowchart.createTime,
     })),
     hidden,
-  } satisfies FlowchartScores)
+  })
 })

@@ -4,7 +4,8 @@ import { Hono } from 'hono'
 
 import { optionalAuth, type AppEnv } from '../auth/middleware'
 import { db, schema } from '../db'
-import { failure, success } from '../http'
+import { endpoints } from '../endpoint'
+import { failure } from '../http'
 import { UNJUDGED_RESULTS, type JudgeStatusValue } from '../judge/status'
 import { canAccessContest, contestDetailsAllowed, findAccessibleContest } from '../services/contest'
 import { accepted } from '../services/learning-stats'
@@ -12,6 +13,7 @@ import { isAdminRole, isTeacherOrAbove } from '../auth/roles'
 import { queryInteger } from './helpers'
 
 export const problemStatsRoutes = new Hono<AppEnv>()
+const route = endpoints(problemStatsRoutes)
 
 const EMPTY: ProblemStats = {
   locked: false,
@@ -41,7 +43,7 @@ type UserRow = {
  * id 是内部题号（problem.id）：比赛题的展示题号是 1、2、3，拿 displayId 查会撞上
  * 同号的公开题（原来的「历年 AC 率」就是这么查错的）。
  */
-problemStatsRoutes.get('/problems/:id/stats', optionalAuth, async (c) => {
+route('GET /problems/:id/stats', optionalAuth, async (c, ok) => {
   const user = c.get('user')
   const id = queryInteger(c.req.param('id'), 0, { min: 1 })
   const [problem] = await db
@@ -63,7 +65,7 @@ problemStatsRoutes.get('/problems/:id/stats', optionalAuth, async (c) => {
     if (!access.ok) return failure(c, 403, access.code, access.message)
     // 比赛没结束：别人几次做对、错在哪一律不给，和题目详情里计数归零同一个口径
     if (!contestDetailsAllowed(user, contest)) {
-      return success(c, { ...EMPTY, locked: true } satisfies ProblemStats)
+      return ok({ ...EMPTY, locked: true })
     }
   } else if (!problem.visible && !isAdminRole(user)) {
     return failure(c, 404, 'problem-not-found', 'Problem does not exist')
@@ -125,7 +127,7 @@ problemStatsRoutes.get('/problems/:id/stats', optionalAuth, async (c) => {
   let classes: ProblemStats['classes'] = null
   if (!inContest && isTeacherOrAbove(user)) classes = await classRows(problem.id)
 
-  return success(c, {
+  return ok({
     locked: false,
     tried: users.length,
     solved: solvedUsers.length,
@@ -140,7 +142,7 @@ problemStatsRoutes.get('/problems/:id/stats', optionalAuth, async (c) => {
         }
       : null,
     classes,
-  } satisfies ProblemStats)
+  })
 })
 
 /**

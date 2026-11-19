@@ -5,15 +5,9 @@ import {
   parseLanguage,
   problemListSortSchema,
   problemTypeFilterSchema,
-  type ChallengeList,
-  type ProblemAuthor,
   type ProblemDetail,
-  type ProblemList,
   type ProblemListItem,
-  type ProblemProgress,
   type ProblemTypeFilter,
-  type SimilarProblem,
-  type Tag,
 } from '@oj2/contract'
 import { and, asc, count, countDistinct, desc, eq, ilike, inArray, isNull, ne, notInArray, or, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
@@ -22,7 +16,8 @@ import { optionalAuth, requireAuth, type AppEnv } from '../auth/middleware'
 import { db, schema } from '../db'
 import { astRequirements } from '../judge/ast'
 import { challengeList } from '../services/challenge'
-import { failure, success } from '../http'
+import { endpoints } from '../endpoint'
+import { failure } from '../http'
 import { JudgeStatus } from '../judge/status'
 import { publicTemplates } from '../judge/template'
 import { buildProblemProgress, problemStates, allProblemUserCounts, problemUserCounts } from '../services/problem-progress'
@@ -32,6 +27,7 @@ import { asRecord } from '../util'
 import { sampleUser } from '../services/users'
 
 export const problemRoutes = new Hono<AppEnv>()
+const route = endpoints(problemRoutes)
 
 async function getProblemStatuses(userId: number | undefined) {
   if (!userId) return {}
@@ -118,7 +114,7 @@ function listItem(
   } satisfies ProblemListItem
 }
 
-problemRoutes.get('/problems', optionalAuth, async (c) => {
+route('GET /problems', optionalAuth, async (c, ok) => {
   const user = c.get('user')
   const limit = queryInteger(c.req.query('limit'), 20, { min: 1, max: 250 })
   const offset = queryInteger(c.req.query('offset'), 0, { min: 0 })
@@ -192,23 +188,23 @@ problemRoutes.get('/problems', optionalAuth, async (c) => {
     .offset(offset)
   const ids = rows.map((row) => row.problem.id)
   const [tags, statuses, counts] = await Promise.all([getProblemTags(ids), getProblemStatuses(user?.id), allCounts ?? problemUserCounts(ids)])
-  return success(c, {
+  return ok({
     results: rows.map((row) => listItem(row, tags, statuses, states, counts)),
     total: totalRow?.value ?? 0,
-  } satisfies ProblemList)
+  })
 })
 
 /**
  * 题目列表顶上那行和左栏的进度。没登录给 null（前端那行换成「登录以后……」）。
  * 注册在 /problems/:displayId 前面，不然被它吃掉。
  */
-problemRoutes.get('/problems/progress', optionalAuth, async (c) => {
+route('GET /problems/progress', optionalAuth, async (c, ok) => {
   const user = c.get('user')
-  if (!user) return success(c, null)
-  return success(c, (await buildProblemProgress(user.id)) satisfies ProblemProgress)
+  if (!user) return ok(null)
+  return ok(await buildProblemProgress(user.id))
 })
 
-problemRoutes.get('/problem-tags', async (c) => {
+route('GET /problem-tags', async (c, ok) => {
   const keyword = c.req.query('keyword')?.trim()
   // 只数公开题库里可见的题：隐藏的题和比赛题都不算，否则标签会出现在
   // 首页列表里，点进去却一道题都筛不出来（对齐 /problems 的过滤条件）
@@ -235,7 +231,7 @@ problemRoutes.get('/problem-tags', async (c) => {
     .groupBy(schema.problemTag.id, schema.problemTag.name, schema.problemTag.category)
     .having(sql`count(${schema.problemTags.problemId}) > 0`)
     .orderBy(asc(schema.problemTag.name))
-  return success(c, rows satisfies Tag[])
+  return ok(rows)
 })
 
 /**
@@ -247,7 +243,7 @@ problemRoutes.get('/problem-tags', async (c) => {
  * 9 次就抽到 1 道没有 C 的题（Python 专用题和 SQL 题）。语言排在最前、而不是筛掉：
  * 选了「SQL」知识点时没有一道能用 Python 做，照样得抽一道 SQL 题出来。
  */
-problemRoutes.get('/problems/random', optionalAuth, async (c) => {
+route('GET /problems/random', optionalAuth, async (c, ok) => {
   const user = c.get('user')
   const tag = c.req.query('tag')?.trim()
   const type = problemTypeFilterSchema.safeParse(c.req.query('type')).data
@@ -287,10 +283,10 @@ problemRoutes.get('/problems/random', optionalAuth, async (c) => {
     )
     .limit(1)
   if (!row) return failure(c, 404, 'no-problems', 'No problem to pick')
-  return success(c, row.displayId)
+  return ok(row.displayId)
 })
 
-problemRoutes.get('/problem-authors', async (c) => {
+route('GET /problem-authors', async (c, ok) => {
   const showAll = c.req.query('all') === '1'
   const rows = await db
     .select({
@@ -302,25 +298,25 @@ problemRoutes.get('/problem-authors', async (c) => {
     .where(and(isNull(schema.problem.contestId), eq(schema.user.isDisabled, false), showAll ? undefined : eq(schema.problem.visible, true)))
     .groupBy(schema.user.username)
     .orderBy(desc(count(schema.problem.id)))
-  return success(c, rows satisfies ProblemAuthor[])
+  return ok(rows)
 })
 
 /**
  * 几道题的挑战：`?problems=1080,2020,4077&language=Python`。课堂条「这节课都做完了」一次要
  * 一节课的几道，题目页只要当前这道。挑战按语言分，语言是学生编辑器里选的那种
  */
-problemRoutes.get('/challenges', requireAuth, async (c) => {
+route('GET /challenges', requireAuth, async (c, ok) => {
   const language = c.req.query('language') ?? ''
-  if (!AST_SUPPORTED_LANGUAGES.includes(language)) return success(c, [] satisfies ChallengeList)
+  if (!AST_SUPPORTED_LANGUAGES.includes(language)) return ok([])
   const ids = (c.req.query('problems') ?? '')
     .split(',')
     .map((id) => id.trim())
     .filter(Boolean)
     .slice(0, 20)
-  return success(c, (await challengeList(c.get('user')!, ids, language)) satisfies ChallengeList)
+  return ok(await challengeList(c.get('user')!, ids, language))
 })
 
-problemRoutes.get('/problems/:displayId/similar', optionalAuth, async (c) => {
+route('GET /problems/:displayId/similar', optionalAuth, async (c, ok) => {
   const [target] = await db
     .select({ id: schema.problem.id, difficulty: schema.problem.difficulty })
     .from(schema.problem)
@@ -340,7 +336,7 @@ problemRoutes.get('/problems/:displayId/similar', optionalAuth, async (c) => {
       sql`(select count(*) from ${schema.problemTags} pt where pt.problemtag_id = ${schema.problemTag.id}) desc`,
       asc(schema.problemTag.name),
     )
-  if (targetTags.length === 0) return success(c, [] satisfies SimilarProblem[])
+  if (targetTags.length === 0) return ok([])
   // 「已 AC 的不再推荐」必须下推到 SQL。早先是先 limit(5) 再在内存里筛，刷题多的
   // 学生 5 条候选能被筛到只剩一两条、甚至清零（前端 v-if 一空整块就不渲染）——
   // 而这个接口恰好只在**刚 AC** 或**连挂三次**时才被调用，正是候选最容易全中的时候。
@@ -392,16 +388,15 @@ problemRoutes.get('/problems/:displayId/similar', optionalAuth, async (c) => {
     .limit(5)
   const ids = rows.map((row) => row.problem.id)
   const [tags, counts] = await Promise.all([getProblemTags(ids), problemUserCounts(ids)])
-  return success(
-    c,
+  return ok(
     rows.map((row) => {
       const own = new Set(tags.get(row.problem.id))
       return { ...listItem(row, tags, statuses, states, counts), sharedTags: targetTags.map((tag) => tag.name).filter((name) => own.has(name)) }
-    }) satisfies SimilarProblem[],
+    }),
   )
 })
 
-problemRoutes.get('/problems/:displayId', optionalAuth, async (c) => {
+route('GET /problems/:displayId', optionalAuth, async (c, ok) => {
   const [row] = await db
     .select({
       problem: schema.problem,
@@ -477,5 +472,5 @@ problemRoutes.get('/problems/:displayId', optionalAuth, async (c) => {
     astRequirements: astRequirements(row.problem.astRules),
   } satisfies ProblemDetail
 
-  return success(c, data)
+  return ok(data)
 })

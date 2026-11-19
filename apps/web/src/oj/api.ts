@@ -1,31 +1,10 @@
-import type { ChallengeList, CreateFlowchartRequest, CreateSubmissionRequest, FormatCodeRequest } from '@oj2/contract'
-import {
-  type LearningPeriod,
-  type FormatCodeResponse,
-  type ClassPkPeriod,
-  type RankPeriod,
-  type RankScope,
-  type CreateSubmissionResponse,
-  type SimilarProblem,
-  type ProblemStats,
-  type ProblemProgress,
-  type CreateFlowchartResponse,
-  type FlowchartScores,
-  type FlowchartList,
-  type FlowchartSubmission,
-  type FlowchartStatistics,
-  type SubmissionStatistics,
-  type SubmissionLessons,
-  type LessonLanguage,
-  type LessonMode,
-  type SubmissionStatisticsGrid,
-  type TodaySubmissionStatistics,
-} from '@oj2/contract'
+import type { FormatCodeRequest } from '@oj2/contract'
+import { type LearningPeriod, type ClassPkPeriod, type RankPeriod, type RankScope, type LessonLanguage, type LessonMode } from '@oj2/contract'
 import api, { call, endpointUrl } from 'utils/api'
 import { authFetch } from 'utils/auth'
 import { contract } from 'utils/contract'
 import { toProblemRow } from 'utils/transforms'
-import type { SubmissionListItem, Exercise, ProblemDetail, ReactionKey, Submission, SubmissionListPayload, SubmitCodePayload } from 'utils/types'
+import type { Exercise, ProblemDetail, ReactionKey, Submission, SubmissionListPayload, SubmitCodePayload } from 'utils/types'
 
 /**
  * 题目详情 / 提交详情的 schema 按需加载，和请求并行发出。静态 import 会把 zod
@@ -37,7 +16,7 @@ const loadDetailSchemas = () => import('./detailSchemas')
 
 /** 题目列表顶上那行和左栏的进度；没登录是 null */
 export function getProblemProgress() {
-  return api.get<ProblemProgress | null>('problems/progress')
+  return call('GET /problems/progress')
 }
 
 /**
@@ -45,13 +24,13 @@ export function getProblemProgress() {
  * 返回题号。空串的参数 utils/api 会去掉
  */
 export function getRandomProblem(params: { tag: string; type: string; language: string }) {
-  return api.get<string>('problems/random', { params })
+  return call('GET /problems/random', { query: params })
 }
 
 export async function getProblem(problemID: string, contestID: string) {
   const request = contestID
     ? call('GET /contests/:id/problems/:displayId', { path: { id: contestID, displayId: problemID } })
-    : api.get<unknown>(`problems/${encodeURIComponent(problemID)}`)
+    : call('GET /problems/:displayId', { path: { displayId: problemID } })
   const [{ problemDetailSchema }, response] = await Promise.all([loadDetailSchemas(), request])
   // 形状即契约 —— 之前这里手抄了一份 camel→snake 的键名映射，抄漏一个字段就是
   // 静默 undefined。走 `contract()` 而不是裸 `parse()`：原来是
@@ -64,22 +43,20 @@ export async function getProblem(problemID: string, contestID: string) {
 
 /** 题目页「统计」页签。problemID 是内部题号（problem.id），比赛题也能查 */
 export function getProblemStats(problemID: number) {
-  return api.get<ProblemStats>(`problems/${problemID}/stats`)
+  return call('GET /problems/:id/stats', { path: { id: problemID } })
 }
 
 /** `attempts`：带上这个人这道题交过的每一次（独立的提交详情页用，见契约 attempts） */
 export async function getSubmission(id: string, attempts = false): Promise<Submission> {
   const [{ submissionDetailSchema }, response] = await Promise.all([
     loadDetailSchemas(),
-    api.get<unknown>(`submissions/${encodeURIComponent(id)}`, {
-      params: attempts ? { attempts: '1' } : undefined,
-    }),
+    call('GET /submissions/:id', { path: { id }, query: attempts ? { attempts: '1' } : undefined }),
   ])
   return contract('GET /submissions/:id', submissionDetailSchema, response)
 }
 
 export function submitCode(data: SubmitCodePayload) {
-  return api.post<CreateSubmissionResponse>('submissions', data satisfies CreateSubmissionRequest)
+  return call('POST /submissions', { body: data })
 }
 
 /** 后端格式化认的四种（ruff / clang-format / sqlparse），别的语言提交前不格式化 */
@@ -88,21 +65,19 @@ export function isFormatLanguage(value: string): value is FormatCodeRequest['lan
 }
 
 export function formatCode(data: FormatCodeRequest & { problemId: number }) {
-  return api.post<FormatCodeResponse>('code/format', {
-    code: data.code,
-    language: data.language,
-    problemId: data.problemId,
-  } satisfies FormatCodeRequest)
+  return call('POST /code/format', {
+    body: {
+      code: data.code,
+      language: data.language,
+      problemId: data.problemId,
+    },
+  })
 }
 
 export function getSubmissions(params: Partial<SubmissionListPayload>) {
-  const endpoint = params.contestId ? `contests/${encodeURIComponent(params.contestId)}/submissions` : 'submissions'
-  // 契约里 language 是 z.string()（语言是配置项，随时可能加，收紧成枚举会让
-  // 新加的语言在后端 parse 时直接抛），前端在这一处收窄成 LANGUAGE
-  return api.get<{ results: SubmissionListItem[]; total: number; unknownProblems: string[] }>(endpoint, {
-    // contestId 走的是路径，page 只有前端分页器用
-    params: { ...params, contestId: undefined, page: undefined },
-  })
+  // contestId 走的是路径，page 只有前端分页器用
+  const query = { ...params, contestId: undefined, page: undefined }
+  return params.contestId ? call('GET /contests/:contestId/submissions', { path: { contestId: params.contestId }, query }) : call('GET /submissions', { query })
 }
 
 export function getRankOfProblem(problemId: string) {
@@ -110,16 +85,16 @@ export function getRankOfProblem(problemId: string) {
 }
 
 export function getTodaySubmissionCount(language?: string) {
-  return api.get<number>('submissions/today-count', { params: { language } })
+  return call('GET /submissions/today-count', { query: { language } })
 }
 
 /** 「今日提交数」标签点开的统计。公开接口，口径同那颗标签：今天 + 非比赛提交 */
 export function getTodaySubmissionStatistics() {
-  return api.get<TodaySubmissionStatistics>('submissions/today-statistics')
+  return call('GET /submissions/today-statistics')
 }
 
 export function adminRejudge(id: string) {
-  return api.post<{ ok: boolean }>(`submissions/${encodeURIComponent(id)}/rejudge`)
+  return call('POST /submissions/:id/rejudge', { path: { id } })
 }
 
 export function getSubmissionStatistics(
@@ -129,22 +104,22 @@ export function getSubmissionStatistics(
   /** 班级（user.class_name）精确匹配。别拿用户名前缀当班级 —— 新号不带 ks 前缀，老号 `ks231` 还会连带 2311、2312 班 */
   className?: string,
 ) {
-  return api.get<SubmissionStatistics>('submissions/statistics', {
-    params: { ...duration, problemDisplayId, username, className },
+  return call('GET /submissions/statistics', {
+    query: { ...duration, problemDisplayId, username, className },
   })
 }
 
 /** 统计「一行一节课」的总览（没选班、没填学生和题号时）。limit 是列几节课，「再往前看」加它 */
 export function getSubmissionLessons(duration: { start?: string; end: string }, limit?: number) {
-  return api.get<SubmissionLessons>('submissions/statistics/lessons', {
-    params: { ...duration, limit },
+  return call('GET /submissions/statistics/lessons', {
+    query: { ...duration, limit },
   })
 }
 
 /** 统计页的方块串：范围内每个学生的每一次提交（口径见契约 submissionStatisticsGridSchema） */
 export function getSubmissionStatisticsGrid(duration: { start?: string; end: string }, problemDisplayId?: string, username?: string, className?: string) {
-  return api.get<SubmissionStatisticsGrid>('submissions/statistics/grid', {
-    params: { ...duration, problemDisplayId, username, className },
+  return call('GET /submissions/statistics/grid', {
+    query: { ...duration, problemDisplayId, username, className },
   })
 }
 
@@ -357,17 +332,17 @@ export function submitHintFeedback(hintId: number, helpful: boolean) {
 // ==================== 相似题目推荐 ====================
 
 export function getSimilarProblems(problemId: string) {
-  return api
-    .get<SimilarProblem[]>(`problems/${encodeURIComponent(problemId)}/similar`)
-    .then((response) => response.map((item) => ({ ...toProblemRow(item), sharedTags: item.sharedTags })))
+  return call('GET /problems/:displayId/similar', { path: { displayId: problemId } }).then((response) =>
+    response.map((item) => ({ ...toProblemRow(item), sharedTags: item.sharedTags })),
+  )
 }
 
 // ==================== 挑战 ====================
 
 /** 几道题、某种语言下的挑战（说法、几人做到、我做到没有），见契约 problemChallengeGroupSchema */
 export function getChallenges(problemIds: string[], language: string) {
-  return api.get<ChallengeList>('challenges', {
-    params: { problems: problemIds.join(','), language },
+  return call('GET /challenges', {
+    query: { problems: problemIds.join(','), language },
   })
 }
 
@@ -378,11 +353,11 @@ export function submitFlowchart(data: {
   mermaidCode: string
   flowchartData: Record<string, unknown> // 压缩之后的，元数据太长了
 }) {
-  return api.post<CreateFlowchartResponse>('flowcharts', data satisfies CreateFlowchartRequest)
+  return call('POST /flowcharts', { body: data })
 }
 
 export function getFlowchartSubmission(id: string) {
-  return api.get<FlowchartSubmission>(`flowcharts/${encodeURIComponent(id)}`)
+  return call('GET /flowcharts/:id', { path: { id } })
 }
 
 export function getFlowchartSubmissions(params: {
@@ -397,22 +372,22 @@ export function getFlowchartSubmissions(params: {
   today?: string
   grade?: string
 }) {
-  return api.get<FlowchartList>('flowcharts', { params })
+  return call('GET /flowcharts', { query: params })
 }
 
 export function getFlowchartStatistics(duration: { start?: string; end: string }, problemDisplayId?: string, username?: string, className?: string) {
-  return api.get<FlowchartStatistics>('flowcharts/statistics', {
-    params: { ...duration, problemDisplayId, username, className },
+  return call('GET /flowcharts/statistics', {
+    query: { ...duration, problemDisplayId, username, className },
   })
 }
 
 export function retryFlowchartSubmission(submissionId: string) {
-  return api.post<{ status: string }>(`flowcharts/${encodeURIComponent(submissionId)}/retry`)
+  return call('POST /flowcharts/:id/retry', { path: { id: submissionId } })
 }
 
 /** 自己在这道题上评完的每一次（早的在前），专题布置期内藏着的已经滤掉 */
 export function getFlowchartScores(problemId: number) {
-  return api.get<FlowchartScores>(`problems/${problemId}/flowchart/scores`)
+  return call('GET /problems/:id/flowchart/scores', { path: { id: problemId } })
 }
 
 // ==================== 专题相关API ====================

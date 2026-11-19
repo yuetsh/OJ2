@@ -179,3 +179,37 @@ export type CreateFlowchartResponse = z.infer<typeof createFlowchartResponseSche
 export type CreateFlowchartRequest = z.input<typeof createFlowchartRequestSchema>
 
 export type FlowchartStatus = z.infer<typeof flowchartStatusSchema>
+
+/** 流程图提交列表的筛选，口径同代码提交列表 */
+export interface FlowchartListQuery {
+  username?: string
+  /** '1' = username 整名匹配 */
+  exactUsername?: '1'
+  className?: string
+  problemDisplayId?: string
+  /** '1' = 只看自己 */
+  myself?: string
+  offset?: number
+  limit?: number
+  /** '1' = 只看今天的 */
+  today?: string
+  /** S / A / B / C，别的值不筛 */
+  grade?: string
+}
+
+/** 画流程图的接口。键的写法和用法见 endpoints.ts */
+export interface FlowchartEndpoints {
+  /** 回 201 */
+  'POST /flowcharts': { body: CreateFlowchartRequest; response: CreateFlowchartResponse }
+  'GET /flowcharts': { query: FlowchartListQuery; response: FlowchartList }
+  /** end 必填，不给是 400 */
+  'GET /flowcharts/statistics': {
+    query: { start?: string; end: string; problemDisplayId?: string; username?: string; className?: string }
+    response: FlowchartStatistics
+  }
+  'GET /flowcharts/:id': { response: FlowchartSubmission }
+  /** 重新评分（评完 / 评失败的才行） */
+  'POST /flowcharts/:id/retry': { response: CreateFlowchartResponse }
+  /** 自己在这道题上评完的每一次；id 是内部题号 */
+  'GET /problems/:id/flowchart/scores': { response: FlowchartScores }
+}

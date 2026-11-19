@@ -1338,6 +1338,58 @@ export const generateTestInputsRequestSchema = z.object({
 
 export const generateTestInputsResponseSchema = z.object({ inputs: z.array(z.string()) })
 
+import type { RawResponse } from './endpoints'
+import type { SqlDisplay } from './problem'
+
+/** 后台题目管理的接口（公开题、比赛题、测试点、出题页的几个助手）。键的写法和用法见 endpoints.ts */
+export interface AdminProblemEndpoints {
+  /** library=1 是比赛 / 专题的「从题库中选择」：所有可见的公开题加上自己能改的，不回 counts */
+  'GET /admin/problems': {
+    query: {
+      offset?: number
+      limit?: number
+      keyword?: string
+      author?: string
+      tagId?: number
+      kind?: 'sql' | 'code'
+      visible?: '1' | '0'
+      library?: 1
+    }
+    response: AdminProblemList
+  }
+  'GET /admin/problems/:id': { response: AdminProblem }
+  /**
+   * 回 201。body 写成 Partial：出题表单（前端 toProblemBody）拼出来的可能缺字段，
+   * 后端按 createProblemRequestSchema 校验，缺了回 400 —— 和迁之前前端写的 `satisfies Partial<…>` 一样
+   */
+  'POST /admin/problems': { body: Partial<CreateProblemRequest>; response: AdminProblem }
+  /** body 为什么是 Partial 见上一条 */
+  'PUT /admin/problems/:id': { body: Partial<UpdateProblemRequest>; response: AdminProblem }
+  /** 公开题和比赛题共用；有提交的题是 409 problem-has-submissions */
+  'DELETE /admin/problems/:id': { response: null }
+  'GET /admin/contests/:contestId/problems': { query: { offset?: number; limit?: number; keyword?: string }; response: AdminProblemList }
+  /** 回 201，body 为什么是 Partial 见 POST /admin/problems */
+  'POST /admin/contests/:contestId/problems': { body: Partial<CreateProblemRequest>; response: AdminProblem }
+  /** 比赛题复制一份成公开题（默认不可见），回 201 */
+  'POST /admin/problems/:id/make-public': { body: MakeProblemPublicRequest; response: AdminProblem }
+  /** 从公开题库复制一道进比赛，回 201 */
+  'POST /admin/contests/:contestId/problems/from-public': { body: AddContestProblemRequest; response: AdminProblem }
+  /** 按给定顺序重新编号 1、2、3… */
+  'PUT /admin/contests/:contestId/problems/order': { body: ReorderContestProblemsRequest; response: null }
+  /** multipart：file 是 zip，sql=1 是 SQL 题的脚本包。回 201 */
+  'POST /admin/test-cases': { body: FormData; response: UploadTestCaseResponse }
+  /** 测试点 zip 下载 */
+  'GET /admin/problems/:id/test-cases': { response: RawResponse }
+  'GET /admin/problems/:id/sql-scripts': { response: SqlTestCaseScript[] }
+  'GET /admin/problems/:id/test-case-files': { response: TestCaseFiles }
+  'POST /admin/ast-check': { body: AstCheckRequest; response: AstCheckResponse }
+  /** language 后端按 challengeSuggestionsRequestSchema 只认 C / C++ / Python；前端编辑器里的 tab 是 string，这里照它写 */
+  'POST /admin/problems/:id/challenge-suggestions': { body: { language: string }; response: ChallengeSuggestionsResponse }
+  'POST /admin/test-inputs/generate': { body: GenerateTestInputsRequest; response: GenerateTestInputsResponse }
+  'POST /admin/sql-test-cases/preview': { body: SqlPreviewRequest; response: SqlDisplay }
+  'POST /admin/sql-test-cases/generate': { body: GenerateSqlTestCaseRequest; response: GenerateSqlTestCaseResponse }
+}
+
 export type AdminAchievement = z.infer<typeof adminAchievementSchema>
 export type AchievementMetric = z.infer<typeof achievementMetricSchema>
 

@@ -677,3 +677,53 @@ export type FormatCodeResponse = z.infer<typeof formatCodeResponseSchema>
 
 export type FormatCodeRequest = z.input<typeof formatCodeRequestSchema>
 export type TrialRunRequest = z.input<typeof trialRunRequestSchema>
+
+/** 提交列表的筛选（公开列表和比赛里的列表同一套，比赛里不认 className / exactUsername / language / today） */
+export interface SubmissionListQuery {
+  offset?: number
+  limit?: number
+  /** '1' = 只看自己，盖过 username / className */
+  myself?: '1' | '0'
+  /** 判题状态码 */
+  result?: string
+  username?: string
+  /** '1' = username 整名匹配（默认是「包含」） */
+  exactUsername?: '1'
+  /** 班级（user.class_name）精确匹配，和 username 可以同时用 */
+  className?: string
+  problemDisplayId?: string
+  language?: string
+  /** '1' = 只看今天的 */
+  today?: '1' | '0'
+}
+
+/** 统计的时间范围和筛选。end 必填，不给是 400 */
+export interface SubmissionStatisticsQuery {
+  start?: string
+  end: string
+  problemDisplayId?: string
+  username?: string
+  className?: string
+}
+
+/** 提交、试运行、格式化、统计的接口。键的写法和用法见 endpoints.ts */
+export interface SubmissionEndpoints {
+  /** 试运行：不落库、不算提交 */
+  'POST /trial-runs': { body: TrialRunRequest; response: TrialRunResponse }
+  /** 回 201 */
+  'POST /submissions': { body: CreateSubmissionRequest; response: CreateSubmissionResponse }
+  /** 今天的（非比赛）提交数；language=Flowchart 数流程图 */
+  'GET /submissions/today-count': { query: { language?: string }; response: number }
+  'GET /submissions/today-statistics': { response: TodaySubmissionStatistics }
+  'GET /submissions/statistics': { query: SubmissionStatisticsQuery; response: SubmissionStatistics }
+  'GET /submissions/statistics/grid': { query: SubmissionStatisticsQuery; response: SubmissionStatisticsGrid }
+  /** limit 是列几节课 */
+  'GET /submissions/statistics/lessons': { query: { start?: string; end: string; limit?: number }; response: SubmissionLessons }
+  /** 老师重判一条（比赛提交不行） */
+  'POST /submissions/:id/rejudge': { response: null }
+  'POST /code/format': { body: FormatCodeRequest; response: FormatCodeResponse }
+  'GET /submissions': { query: SubmissionListQuery; response: SubmissionList }
+  'GET /contests/:contestId/submissions': { query: SubmissionListQuery; response: SubmissionList }
+  /** attempts=1 带上这个人这道题交过的每一次。前端拿到后还要过 contract() 运行时闸门 */
+  'GET /submissions/:id': { query: { attempts?: '1' }; response: SubmissionDetail }
+}

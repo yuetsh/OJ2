@@ -1,9 +1,8 @@
-import type { ProblemAuthor, ProblemList } from '@oj2/contract'
-import api, { call } from 'utils/api'
+import { call } from 'utils/api'
 import { getRefreshToken, saveTokens } from 'utils/auth'
 import { contractDeferred } from 'utils/contract'
 import { toProblemRow } from 'utils/transforms'
-import type { Profile, Tag } from 'utils/types'
+import type { Profile } from 'utils/types'
 
 export async function login(data: { username: string; password: string }) {
   saveTokens(await call('POST /auth/login', { body: data }))
@@ -33,7 +32,7 @@ export async function getProfile(username: string = ''): Promise<Profile | null>
 /** 带 language 只数能用这个语言交的题（任务页「选题」弹框用） */
 /** 课堂布置选题用：language 只数能用它交的题，flowchart 只数打开了画流程图的题 */
 export function getProblemTagList(language = '', flowchart = false) {
-  return api.get<Tag[]>('problem-tags', { params: { language, ...(flowchart ? { flowchart: '1' } : {}) } })
+  return call('GET /problem-tags', { query: { language, flowchart: flowchart ? '1' : undefined } })
 }
 
 export function getHitokoto() {
@@ -54,8 +53,8 @@ export function getWebsiteConfig() {
 }
 
 export async function getProblemList(offset = 0, limit = 10, searchParams: Record<string, unknown> = {}) {
-  const res = await api.get<ProblemList>('problems', {
-    params: { paging: true, offset, limit, ...searchParams },
+  const res = await call('GET /problems', {
+    query: { paging: true, offset, limit, ...searchParams },
   })
   return {
     results: res.results.map(toProblemRow),
@@ -64,8 +63,8 @@ export async function getProblemList(offset = 0, limit = 10, searchParams: Recor
 }
 
 export function getAuthors(all = false) {
-  return api.get<ProblemAuthor[]>('problem-authors', {
-    params: { all: all ? '1' : '0' },
+  return call('GET /problem-authors', {
+    query: { all: all ? '1' : '0' },
   })
 }
 

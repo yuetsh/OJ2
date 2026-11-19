@@ -1,10 +1,11 @@
-import { TRIAL_MAX_CASES, trialRunRequestSchema, type TrialRunResponse } from '@oj2/contract'
+import { TRIAL_MAX_CASES, trialRunRequestSchema } from '@oj2/contract'
 import { and, eq, isNull } from 'drizzle-orm'
 import { Hono } from 'hono'
 
 import { requireAuth, type AppEnv } from '../auth/middleware'
 import { db, schema } from '../db'
-import { failure, parseBody, success } from '../http'
+import { endpoints } from '../endpoint'
+import { failure, parseBody } from '../http'
 import { templateForLanguage } from '../judge/run'
 import { parseProblemTemplate } from '../judge/template'
 import { runTrial, TrialBusyError, TrialUserLimitError } from '../judge/trial'
@@ -12,6 +13,7 @@ import { canAccessContest, findAccessibleContest } from '../services/contest'
 import { isAdminRole } from '../auth/roles'
 
 export const trialRunRoutes = new Hono<AppEnv>()
+const route = endpoints(trialRunRoutes)
 
 /** 后台生成测试点时题目可能还没存，没有题目的限制可用，按这两个跑 */
 const ADMIN_TIME_LIMIT = 3000
@@ -25,7 +27,7 @@ const TUTORIAL_MEMORY_LIMIT = 256
  * 令牌桶是提交的，试运行扣它的话学生多点几次「运行例子」就交不上了；
  * 这里的闸是 trial.ts 里的排队和每人两批的上限。
  */
-trialRunRoutes.post('/trial-runs', requireAuth, async (c) => {
+route('POST /trial-runs', requireAuth, async (c, ok) => {
   const parsed = await parseBody(c, trialRunRequestSchema, '试运行的参数不对')
   if (!parsed.success) return parsed.response
   const body = parsed.data
@@ -103,7 +105,7 @@ trialRunRoutes.post('/trial-runs', requireAuth, async (c) => {
       cases: body.cases,
       fullOutput: admin,
     })
-    return success(c, result satisfies TrialRunResponse)
+    return ok(result)
   } catch (error) {
     if (error instanceof TrialUserLimitError) {
       return failure(c, 429, 'trial-in-progress', '上一次还没跑完，稍等一下')

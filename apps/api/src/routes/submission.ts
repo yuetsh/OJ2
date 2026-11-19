@@ -1,22 +1,14 @@
 import { randomBytes } from 'node:crypto'
 
-import {
-  createSubmissionRequestSchema,
-  formatCodeRequestSchema,
-  type CreateSubmissionResponse,
-  type FormatCodeResponse,
-  type SubmissionDetail,
-  type SubmissionList,
-  type SubmissionListItem,
-  type SubmissionTrace,
-} from '@oj2/contract'
+import { createSubmissionRequestSchema, formatCodeRequestSchema, type SubmissionDetail, type SubmissionListItem, type SubmissionTrace } from '@oj2/contract'
 import { and, count, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm'
 import { Hono } from 'hono'
 
 import { optionalAuth, requireAuth, requireTeacher } from '../auth/middleware'
 import type { AuthUser } from '../auth/session'
 import { db, schema } from '../db'
-import { failure, parseBody, success } from '../http'
+import { endpoints } from '../endpoint'
+import { failure, parseBody } from '../http'
 import { compileFails, templateForLanguage } from '../judge/run'
 import { JudgeStatus } from '../judge/status'
 import { parseProblemTemplate } from '../judge/template'
@@ -34,6 +26,7 @@ import { classNameFilter, exactUsernameFilter, problemFilter, unknownDisplayIds,
 import { submissionStatisticsRoutes } from './submission-statistics'
 
 export const submissionRoutes = new Hono<ContestEnv>()
+const route = endpoints(submissionRoutes)
 
 /**
  * 落编辑过程信号。**失败只记日志、不影响提交** —— 这是附带的统计数据，
@@ -61,7 +54,7 @@ async function saveTrace(submissionId: string, userId: number, problemId: number
   }
 }
 
-submissionRoutes.post('/submissions', requireAuth, async (c) => {
+route('POST /submissions', requireAuth, async (c, ok) => {
   const parsed = await parseBody(c, createSubmissionRequestSchema, 'Invalid submission payload')
   if (!parsed.success) return parsed.response
   let contestId: number | null = null
@@ -147,30 +140,30 @@ submissionRoutes.post('/submissions', requireAuth, async (c) => {
     return failure(c, 502, 'queue-unavailable', 'Judge queue is unavailable')
   }
 
-  return success(c, { submissionId } satisfies CreateSubmissionResponse, 201)
+  return ok({ submissionId }, 201)
 })
 
-submissionRoutes.get('/submissions/today-count', async (c) => {
+route('GET /submissions/today-count', async (c, ok) => {
   const language = c.req.query('language')
   if (language === 'Flowchart') {
     const [row] = await db
       .select({ value: count() })
       .from(schema.flowchartSubmission)
       .where(sql`${schema.flowchartSubmission.createTime} >= ${dayStart()}`)
-    return success(c, row?.value ?? 0)
+    return ok(row?.value ?? 0)
   }
   const [row] = await db
     .select({ value: count() })
     .from(schema.submission)
     .where(and(isNull(schema.submission.contestId), sql`${schema.submission.createTime} >= ${dayStart()}`))
-  return success(c, row?.value ?? 0)
+  return ok(row?.value ?? 0)
 })
 
 submissionRoutes.route('/', submissionStatisticsRoutes)
 
 // 老师也能重判：旧栈只给超管，前端却一直给老师亮着按钮，老师点了只会「权限不足」。
 // 流程图那边老师本来就能重新评分，两边对齐。比赛提交不在此列（下面 isNull(contestId)）
-submissionRoutes.post('/submissions/:id/rejudge', requireTeacher, async (c) => {
+route('POST /submissions/:id/rejudge', requireTeacher, async (c, ok) => {
   const [row] = await db
     .select({
       id: schema.submission.id,
@@ -193,10 +186,10 @@ submissionRoutes.post('/submissions/:id/rejudge', requireTeacher, async (c) => {
     { submissionId: row.id, problemId: row.problemId, rejudgedFrom: row.result },
     { jobId: `${row.id}:rejudge:${Date.now()}` },
   )
-  return success(c, null)
+  return ok(null)
 })
 
-submissionRoutes.post('/code/format', requireAuth, async (c) => {
+route('POST /code/format', requireAuth, async (c, ok) => {
   const parsed = await parseBody(c, formatCodeRequestSchema, 'Invalid format payload')
   if (!parsed.success) return parsed.response
   const { code: source, language, problemId } = parsed.data
@@ -216,10 +209,10 @@ submissionRoutes.post('/code/format', requireAuth, async (c) => {
       const template = rawTemplate ? parseProblemTemplate(rawTemplate) : null
       const full = template ? `${template.prepend}\n${source}\n${template.append}` : source
       if (await compileFails(judgeLanguage, full)) {
-        return success(c, { code: source } satisfies FormatCodeResponse)
+        return ok({ code: source })
       }
     }
-    return success(c, { code } satisfies FormatCodeResponse)
+    return ok({ code })
   } catch (error) {
     if (error instanceof CodeFormatError) {
       return failure(
@@ -504,14 +497,14 @@ async function problemsetTitleMap(ids: Array<number | null>) {
   return new Map(rows.map((row) => [row.id, row.title]))
 }
 
-submissionRoutes.get('/submissions', optionalAuth, async (c) => {
+route('GET /submissions', optionalAuth, async (c, ok) => {
   const limit = queryInteger(c.req.query('limit'), 10, { min: 1, max: 250 })
   const offset = queryInteger(c.req.query('offset'), 0, { min: 0 })
   const user = c.get('user')
   // 「非管理员即受限」，不能写成「是普通用户才受限」——
   // 后者对匿名用户（user 为 null）会短路，匿名反而能看到全部提交，权限大于登录学生。
   if (!(await getBooleanOption('submission_list_show_all', true)) && !isAdminRole(user)) {
-    return success(c, { results: [], total: 0, unknownProblems: [] } satisfies SubmissionList)
+    return ok({ results: [], total: 0, unknownProblems: [] })
   }
   const displayId = c.req.query('problemDisplayId')?.trim()
   const myself = c.req.query('myself') === '1' ? user : null
@@ -550,7 +543,7 @@ submissionRoutes.get('/submissions', optionalAuth, async (c) => {
     // 来源专题的标题。一页里不同专题最多几个，按主键查一次就够
     problemsetTitleMap(rows.map((row) => row.submission.problemsetId)),
   ])
-  return success(c, {
+  return ok({
     results: rows.map(
       ({ submission, problem }) =>
         ({
@@ -578,10 +571,10 @@ submissionRoutes.get('/submissions', optionalAuth, async (c) => {
     ),
     total: totalRows[0]?.value ?? 0,
     unknownProblems,
-  } satisfies SubmissionList)
+  })
 })
 
-submissionRoutes.get('/contests/:contestId/submissions', optionalAuth, requireContestAccess('submissions', 'contestId'), async (c) => {
+route('GET /contests/:contestId/submissions', optionalAuth, requireContestAccess('submissions', 'contestId'), async (c, ok) => {
   const contest = c.get('contest')!
   const limit = queryInteger(c.req.query('limit'), 10, { min: 1, max: 250 })
   const offset = queryInteger(c.req.query('offset'), 0, { min: 0 })
@@ -615,7 +608,7 @@ submissionRoutes.get('/contests/:contestId/submissions', optionalAuth, requireCo
   // `isNull(problem.contestId)`（admin/problemset.ts:232）——而这条列表只出比赛提交，
   // 两边交集恒空，挂上去就是每页白跑一次查询，而比赛进行中这条列表是被刷得最狠的。
   // 旧后端 ContestSubmissionListAPI 照抄了 bulk_fetch，那边同样是死代码。
-  return success(c, {
+  return ok({
     results: rows.map(
       ({ submission, problem }) =>
         ({
@@ -639,10 +632,10 @@ submissionRoutes.get('/contests/:contestId/submissions', optionalAuth, requireCo
     ),
     total: totalRows[0]?.value ?? 0,
     unknownProblems,
-  } satisfies SubmissionList)
+  })
 })
 
-submissionRoutes.get('/submissions/:id', requireAuth, async (c) => {
+route('GET /submissions/:id', requireAuth, async (c, ok) => {
   const user = c.get('user')!
   const detail = await submissionDetail(c.req.param('id'), user, c.req.query('attempts') === '1')
   if (detail.status === 'not-found') {
@@ -652,5 +645,5 @@ submissionRoutes.get('/submissions/:id', requireAuth, async (c) => {
   if (detail.status === 'forbidden') {
     return failure(c, 403, 'submission-forbidden', 'No permission to view this submission')
   }
-  return success(c, detail.data)
+  return ok(detail.data)
 })

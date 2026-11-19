@@ -15,26 +15,19 @@ import {
   sqlPreviewRequestSchema,
   updateProblemRequestSchema,
   type AdminProblem,
-  type AdminProblemList,
   type AdminProblemListItem,
-  type AstCheckResponse,
   type AstRules,
-  type ChallengeSuggestionsResponse,
-  type GenerateTestInputsResponse,
-  type GenerateSqlTestCaseResponse,
   type ProblemChallenges,
   type SqlConfig,
   type SqlDisplay,
-  type SqlTestCaseScript,
-  type TestCaseFiles,
-  type UploadTestCaseResponse,
 } from '@oj2/contract'
 import { and, count, desc, eq, ilike, inArray, isNull, ne, not, or, sql } from 'drizzle-orm'
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 
 import { requireProblemPermission, type AppEnv } from '../../auth/middleware'
 import { db, schema, type DbOrTx } from '../../db'
-import { failure, parseBody, success } from '../../http'
+import { endpoints } from '../../endpoint'
+import { failure, parseBody } from '../../http'
 import { astRulesError, checkAst, describeAstRule, pickAstRules } from '../../judge/ast'
 import { buildSqlDisplay } from '../../judge/sql'
 import { completeChat } from '../../services/ai'
@@ -54,6 +47,7 @@ import { queryInteger } from '../helpers'
 import { sampleUser } from '../../services/users'
 
 export const adminProblemRoutes = new Hono<AppEnv>()
+const route = endpoints(adminProblemRoutes, '/admin')
 
 type ProblemRow = typeof schema.problem.$inferSelect
 
@@ -335,7 +329,7 @@ async function copyProblem(
 
 // ---------------------------------------------------------------- 公开题目
 
-adminProblemRoutes.get('/problems', requireProblemPermission, async (c) => {
+route('GET /admin/problems', requireProblemPermission, async (c, ok) => {
   const limit = queryInteger(c.req.query('limit'), 10, { min: 1, max: 250 })
   const offset = queryInteger(c.req.query('offset'), 0, { min: 0 })
   const user = c.get('user')!
@@ -405,7 +399,7 @@ adminProblemRoutes.get('/problems', requireProblemPermission, async (c) => {
   const [topReactions, tags, userCounts] = await Promise.all([getTopReactions(problemIds), tagNamesFor(problemIds), problemUserCounts(problemIds)])
   const visibleCount = visibleRows.find((row) => row.visible)?.value ?? 0
   const hiddenCount = visibleRows.find((row) => !row.visible)?.value ?? 0
-  return success(c, {
+  return ok({
     results: rows.map(
       ({ problem, user: creator, realName }) =>
         ({
@@ -428,10 +422,10 @@ adminProblemRoutes.get('/problems', requireProblemPermission, async (c) => {
     ),
     total: totalRow[0]?.value ?? 0,
     counts: library ? undefined : { all: visibleCount + hiddenCount, visible: visibleCount, hidden: hiddenCount },
-  } satisfies AdminProblemList)
+  })
 })
 
-adminProblemRoutes.get('/problems/:id', requireProblemPermission, async (c) => {
+route('GET /admin/problems/:id', requireProblemPermission, async (c, ok) => {
   const [row] = await db
     .select()
     .from(schema.problem)
@@ -441,10 +435,10 @@ adminProblemRoutes.get('/problems/:id', requireProblemPermission, async (c) => {
   if (!(await canEditProblem(c.get('user')!, row))) {
     return failure(c, 404, 'problem-not-found', 'Problem does not exist')
   }
-  return success(c, await serialize(row))
+  return ok(await serialize(row))
 })
 
-adminProblemRoutes.post('/problems', requireProblemPermission, async (c) => {
+route('POST /admin/problems', requireProblemPermission, async (c, ok) => {
   const parsed = await parseBody(c, createProblemRequestSchema)
   if (!parsed.success) return parsed.response
   const validated = await validateProblem(parsed.data)
@@ -462,10 +456,10 @@ adminProblemRoutes.post('/problems', requireProblemPermission, async (c) => {
     createdById: c.get('user')!.id,
   })
   void scanPendingChallenges()
-  return success(c, await serialize(created), 201)
+  return ok(await serialize(created), 201)
 })
 
-adminProblemRoutes.put('/problems/:id', requireProblemPermission, async (c) => {
+route('PUT /admin/problems/:id', requireProblemPermission, async (c, ok) => {
   const id = queryInteger(c.req.param('id'), 0, { min: 1 })
   const parsed = await parseBody(c, updateProblemRequestSchema)
   if (!parsed.success) return parsed.response
@@ -507,20 +501,20 @@ adminProblemRoutes.put('/problems/:id', requireProblemPermission, async (c) => {
   })
   // 新加、改过的挑战拿历史上做对的代码补一遍谁已经做到了，不等它
   void scanPendingChallenges()
-  return success(c, await serialize(updated))
+  return ok(await serialize(updated))
 })
 
 // 公开题与比赛题共用一条删除路由。旧接口分成两个（admin/problem 与
 // admin/contest/problem），但两边都只按题目 id 取、比赛是从题目推导出来的，
 // 分开没有意义，还逼前端多传一个它未必知道的 contestId。
-adminProblemRoutes.delete('/problems/:id', requireProblemPermission, async (c) => {
+route('DELETE /admin/problems/:id', requireProblemPermission, async (c, ok) => {
   const id = queryInteger(c.req.param('id'), 0, { min: 1 })
   const [existing] = await db.select().from(schema.problem).where(eq(schema.problem.id, id)).limit(1)
   if (!existing) return failure(c, 404, 'problem-not-found', 'Problem does not exist')
   if (!(await canEditProblem(c.get('user')!, existing))) {
     return failure(c, 404, 'problem-not-found', 'Problem does not exist')
   }
-  return deleteProblem(c, id)
+  return (await deleteProblem(c, id)) ?? ok(null)
 })
 
 /**
@@ -535,19 +529,21 @@ adminProblemRoutes.delete('/problems/:id', requireProblemPermission, async (c) =
  *
  * 测试用例目录**不删** —— 与旧后端一致（它把 rmtree 注释掉了）。
  * 删错了还能从磁盘捞回来，而误删的测试数据没有别处备份；孤儿目录另有清理入口。
+ *
+ * 删不了回 failure 的响应，删掉了回 null（由路由回 ok）。
  */
-async function deleteProblem(c: Parameters<typeof success>[0], id: number) {
+async function deleteProblem(c: Context, id: number) {
   const [submissions] = await db.select({ value: count() }).from(schema.submission).where(eq(schema.submission.problemId, id))
   if ((submissions?.value ?? 0) > 0) {
     return failure(c, 409, 'problem-has-submissions', '该题目已有提交记录，不能删除')
   }
   await db.delete(schema.problem).where(eq(schema.problem.id, id))
-  return success(c, null)
+  return null
 }
 
 // ---------------------------------------------------------------- 比赛题目
 
-adminProblemRoutes.get('/contests/:contestId/problems', requireProblemPermission, async (c) => {
+route('GET /admin/contests/:contestId/problems', requireProblemPermission, async (c, ok) => {
   const contestId = queryInteger(c.req.param('contestId'), 0, { min: 1 })
   const [contest] = await db.select().from(schema.contest).where(eq(schema.contest.id, contestId)).limit(1)
   const user = c.get('user')!
@@ -580,7 +576,7 @@ adminProblemRoutes.get('/contests/:contestId/problems', requireProblemPermission
       .offset(offset),
   ])
   const tags = await tagNamesFor(rows.map(({ problem }) => problem.id))
-  return success(c, {
+  return ok({
     results: rows.map(
       ({ problem, user: creator, realName }) =>
         ({
@@ -602,10 +598,10 @@ adminProblemRoutes.get('/contests/:contestId/problems', requireProblemPermission
         }) satisfies AdminProblemListItem,
     ),
     total: totalRow[0]?.value ?? 0,
-  } satisfies AdminProblemList)
+  })
 })
 
-adminProblemRoutes.post('/contests/:contestId/problems', requireProblemPermission, async (c) => {
+route('POST /admin/contests/:contestId/problems', requireProblemPermission, async (c, ok) => {
   const contestId = queryInteger(c.req.param('contestId'), 0, { min: 1 })
   const [contest] = await db.select().from(schema.contest).where(eq(schema.contest.id, contestId)).limit(1)
   const user = c.get('user')!
@@ -628,12 +624,12 @@ adminProblemRoutes.post('/contests/:contestId/problems', requireProblemPermissio
     contestId,
     createdById: user.id,
   })
-  return success(c, await serialize(created), 201)
+  return ok(await serialize(created), 201)
 })
 
 // ---------------------------------------------------------------- 比赛题 ⇄ 公开题
 
-adminProblemRoutes.post('/problems/:id/make-public', requireProblemPermission, async (c) => {
+route('POST /admin/problems/:id/make-public', requireProblemPermission, async (c, ok) => {
   const id = queryInteger(c.req.param('id'), 0, { min: 1 })
   const parsed = await parseBody(c, makeProblemPublicRequestSchema, 'displayId 不能为空')
   if (!parsed.success) return parsed.response
@@ -666,10 +662,10 @@ adminProblemRoutes.post('/problems/:id/make-public', requireProblemPermission, a
       isPublic: true,
     })
   })
-  return success(c, await serialize(created), 201)
+  return ok(await serialize(created), 201)
 })
 
-adminProblemRoutes.post('/contests/:contestId/problems/from-public', requireProblemPermission, async (c) => {
+route('POST /admin/contests/:contestId/problems/from-public', requireProblemPermission, async (c, ok) => {
   const contestId = queryInteger(c.req.param('contestId'), 0, { min: 1 })
   const parsed = await parseBody(c, addContestProblemRequestSchema)
   if (!parsed.success) return parsed.response
@@ -707,7 +703,7 @@ adminProblemRoutes.post('/contests/:contestId/problems/from-public', requireProb
       isPublic: true,
     }),
   )
-  return success(c, await serialize(created), 201)
+  return ok(await serialize(created), 201)
 })
 
 /**
@@ -716,7 +712,7 @@ adminProblemRoutes.post('/contests/:contestId/problems/from-public', requireProb
  * 免得赛后对着「第 3 题」讲评时题号变了。
  * 唯一约束是 (_id, contest_id)，直接改会和还没改的那道撞，所以先统一挪到临时编号再写回来
  */
-adminProblemRoutes.put('/contests/:contestId/problems/order', requireProblemPermission, async (c) => {
+route('PUT /admin/contests/:contestId/problems/order', requireProblemPermission, async (c, ok) => {
   const contestId = queryInteger(c.req.param('contestId'), 0, { min: 1 })
   const parsed = await parseBody(c, reorderContestProblemsRequestSchema)
   if (!parsed.success) return parsed.response
@@ -746,24 +742,23 @@ adminProblemRoutes.put('/contests/:contestId/problems/order', requireProblemPerm
         .where(eq(schema.problem.id, id))
     }
   })
-  return success(c, null)
+  return ok(null)
 })
 
 // ---------------------------------------------------------------- 测试用例
 
-adminProblemRoutes.post('/test-cases', requireProblemPermission, async (c) => {
+route('POST /admin/test-cases', requireProblemPermission, async (c, ok) => {
   const form = await c.req.formData().catch(() => null)
   const file = form?.get('file')
   if (!(file instanceof File)) return failure(c, 400, 'invalid-request', 'Upload failed')
   const sql = ['1', 'true', 'True'].includes(String(form?.get('sql') ?? ''))
   try {
     const result = await processTestCaseZip(new Uint8Array(await file.arrayBuffer()), { sql })
-    return success(
-      c,
+    return ok(
       {
         id: result.testCaseId,
         info: result.info,
-      } satisfies UploadTestCaseResponse,
+      },
       201,
     )
   } catch (error) {
@@ -773,7 +768,7 @@ adminProblemRoutes.post('/test-cases', requireProblemPermission, async (c) => {
   }
 })
 
-adminProblemRoutes.get('/problems/:id/test-cases', requireProblemPermission, async (c) => {
+route('GET /admin/problems/:id/test-cases', requireProblemPermission, async (c) => {
   const [problem] = await db
     .select()
     .from(schema.problem)
@@ -802,7 +797,7 @@ adminProblemRoutes.get('/problems/:id/test-cases', requireProblemPermission, asy
  * 同组的 sql-preview / sql-ai-gen 要跑 SQLite 生成展示数据，新后端还没有那条链路，
  * 那两个仍在旧后端上。
  */
-adminProblemRoutes.get('/problems/:id/sql-scripts', requireProblemPermission, async (c) => {
+route('GET /admin/problems/:id/sql-scripts', requireProblemPermission, async (c, ok) => {
   const [problem] = await db
     .select()
     .from(schema.problem)
@@ -817,7 +812,7 @@ adminProblemRoutes.get('/problems/:id/sql-scripts', requireProblemPermission, as
   if (!info.sql) return failure(c, 409, 'not-sql-test-case', '该题的测试点不是 SQL 类型')
   try {
     const scripts = await readSqlScripts(problem.testCaseId)
-    return success(c, scripts satisfies SqlTestCaseScript[])
+    return ok(scripts)
   } catch (error) {
     console.error('Failed to read SQL test case scripts', error)
     return failure(c, 500, 'test-case-error', '测试点脚本读取失败')
@@ -828,7 +823,7 @@ adminProblemRoutes.get('/problems/:id/sql-scripts', requireProblemPermission, as
  * 回显编程题已有的测试点原文，出题页就地改。太大的（见契约 TEST_CASE_EDIT_*）只给数量和大小。
  * SQL 题的测试点是脚本，走上面的 sql-scripts。
  */
-adminProblemRoutes.get('/problems/:id/test-case-files', requireProblemPermission, async (c) => {
+route('GET /admin/problems/:id/test-case-files', requireProblemPermission, async (c, ok) => {
   const [problem] = await db
     .select()
     .from(schema.problem)
@@ -845,7 +840,7 @@ adminProblemRoutes.get('/problems/:id/test-case-files', requireProblemPermission
       maxCases: TEST_CASE_EDIT_MAX_CASES,
       maxFileBytes: TEST_CASE_EDIT_MAX_FILE_BYTES,
     })
-    return success(c, files satisfies TestCaseFiles)
+    return ok(files)
   } catch (error) {
     if (error instanceof TestCaseError) return failure(c, 404, 'test-case-not-found', '测试点文件不存在')
     throw error
@@ -853,7 +848,7 @@ adminProblemRoutes.get('/problems/:id/test-case-files', requireProblemPermission
 })
 
 /** 语法要求：每条规则学生看到的那句话 + 标准答案过不过，和判题时同一个 checkAst */
-adminProblemRoutes.post('/ast-check', requireProblemPermission, async (c) => {
+route('POST /admin/ast-check', requireProblemPermission, async (c, ok) => {
   const parsed = await parseBody(c, astCheckRequestSchema)
   if (!parsed.success) return parsed.response
   const { language, code, rules } = parsed.data
@@ -869,11 +864,11 @@ adminProblemRoutes.post('/ast-check', requireProblemPermission, async (c) => {
     const [result] = (await checkAst(code, language, [rule])).results
     checked.push({ description, passed: result?.passed ?? null, actual: result?.actual })
   }
-  return success(c, { rules: checked } satisfies AstCheckResponse)
+  return ok({ rules: checked })
 })
 
 /** 出题页「挑战」的候选：拿这道题历史上做对的代码挖，见 services/challenge.ts */
-adminProblemRoutes.post('/problems/:id/challenge-suggestions', requireProblemPermission, async (c) => {
+route('POST /admin/problems/:id/challenge-suggestions', requireProblemPermission, async (c, ok) => {
   const parsed = await parseBody(c, challengeSuggestionsRequestSchema)
   if (!parsed.success) return parsed.response
   const [problem] = await db
@@ -887,14 +882,14 @@ adminProblemRoutes.post('/problems/:id/challenge-suggestions', requireProblemPer
   }
   const { language } = parsed.data
   const result = await challengeSuggestions(problem.id, language, challengesFor(problem.challenges, language))
-  return success(c, result satisfies ChallengeSuggestionsResponse)
+  return ok(result)
 })
 
 /**
  * AI 按题面和标准答案想几组测试输入。只要输入：输出一律由标准答案在判题机上跑，
  * AI 编的输出不可信。
  */
-adminProblemRoutes.post('/test-inputs/generate', requireProblemPermission, async (c) => {
+route('POST /admin/test-inputs/generate', requireProblemPermission, async (c, ok) => {
   const parsed = await parseBody(c, generateTestInputsRequestSchema)
   if (!parsed.success) return parsed.response
   const body = parsed.data
@@ -921,7 +916,7 @@ adminProblemRoutes.post('/test-inputs/generate', requireProblemPermission, async
         : []
     const known = new Set(body.existing.map((input) => input.trim()))
     const inputs = list.filter((input) => !known.has(input.trim())).slice(0, 10)
-    return success(c, { inputs } satisfies GenerateTestInputsResponse)
+    return ok({ inputs })
   } catch (error) {
     console.error('Test input generation failed', error)
     return failure(c, 502, 'ai-unavailable', '生成失败，请稍后再试')
@@ -929,16 +924,16 @@ adminProblemRoutes.post('/test-inputs/generate', requireProblemPermission, async
 })
 
 /** SQL 题测试点预览：跑一遍初始化脚本 + 标准答案，返回题目页要展示的数据表与期望结果 */
-adminProblemRoutes.post('/sql-test-cases/preview', requireProblemPermission, async (c) => {
+route('POST /admin/sql-test-cases/preview', requireProblemPermission, async (c, ok) => {
   const parsed = await parseBody(c, sqlPreviewRequestSchema)
   if (!parsed.success) return parsed.response
   const outcome = await buildSqlDisplay(parsed.data.initSql, parsed.data.refSql, parsed.data.mode, parsed.data.shown)
   if (!outcome.ok) return failure(c, 400, 'sql-preview-failed', outcome.message)
-  return success(c, outcome.value)
+  return ok(outcome.value)
 })
 
 /** AI 按标准答案倒推表结构、生成一份自洽的初始化脚本 */
-adminProblemRoutes.post('/sql-test-cases/generate', requireProblemPermission, async (c) => {
+route('POST /admin/sql-test-cases/generate', requireProblemPermission, async (c, ok) => {
   const parsed = await parseBody(c, generateSqlTestCaseRequestSchema)
   if (!parsed.success) return parsed.response
   try {
@@ -951,7 +946,7 @@ SELECT 语句，或增删改题的 UPDATE/DELETE/INSERT 语句）和题型。
 请只返回 SQL 脚本本身，连 \`\`\` 都不需要，不要任何解释文字。`,
       `题型：${parsed.data.mode}\n标准答案：\n${parsed.data.refSql}`,
     )
-    return success(c, { sql } satisfies GenerateSqlTestCaseResponse)
+    return ok({ sql })
   } catch (error) {
     console.error('SQL test case generation failed', error)
     return failure(c, 502, 'ai-unavailable', '生成失败，请稍后再试')

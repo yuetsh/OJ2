@@ -1,41 +1,23 @@
 import { toAdminType, toProblemPermission, type AdminLessonRequest, type DataAnalysisTrialRequest, type SaveDataAnalysisRequest } from '@oj2/contract'
-import type {
-  AddContestProblemRequest,
-  ChallengeInput,
-  ChallengeSuggestionsResponse,
-  CreateAchievementRequest,
-  CreateProblemRequest,
-  GenerateSqlTestCaseRequest,
-  ImportUsersRequest,
-  MakeProblemPublicRequest,
-  ReorderContestProblemsRequest,
-  SqlPreviewRequest,
-  UpdateAchievementRequest,
-  UpdateProblemRequest,
-} from '@oj2/contract'
+import type { ChallengeInput, CreateAchievementRequest, ImportUsersRequest, UpdateAchievementRequest } from '@oj2/contract'
 import api, { call, endpointUrl } from 'utils/api'
 import { toAdminProblemRow } from 'admin/transforms'
 import type {
-  GenerateSqlTestCaseResponse,
-  SqlTestCaseScript,
   OrphanImage,
   AdminProblem,
-  AdminProblemList,
   AnnouncementEdit,
   BlankContest,
   BlankProblem,
   AdminContest,
   Exercise,
   ExerciseType,
-  SqlDisplay,
-  UploadTestCaseResponse,
   AdminUserForm,
   WebsiteConfig,
   AdminProblemSetBadge,
   TutorialEdit,
   TagCategory,
 } from 'utils/types'
-import type { AstCheckRequest, AstCheckResponse, GenerateTestInputsRequest, GenerateTestInputsResponse, TestCaseFiles } from '@oj2/contract'
+import type { AstCheckRequest, GenerateTestInputsRequest } from '@oj2/contract'
 
 export function getBaseInfo() {
   return call('GET /admin/dashboard')
@@ -60,18 +42,19 @@ export async function getProblemList(
   /** 1 = 学生看得到的，0 = 藏着的；不传是全部（比赛题列表不认） */
   visible?: '1' | '0' | '',
 ) {
-  const endpoint = contestID ? `admin/contests/${contestID}/problems` : 'admin/problems'
-  const res = await api.get<AdminProblemList>(endpoint, {
-    params: {
-      offset,
-      limit,
-      keyword,
-      author,
-      tagId,
-      kind: kind || undefined,
-      visible: visible || undefined,
-    },
-  })
+  const query = {
+    offset,
+    limit,
+    keyword,
+    author,
+    tagId,
+    kind: kind || undefined,
+    visible: visible || undefined,
+  }
+  // 比赛题列表只认 offset / limit / keyword，别的照旧带上、后端不读
+  const res = contestID
+    ? await call('GET /admin/contests/:contestId/problems', { path: { contestId: contestID }, query })
+    : await call('GET /admin/problems', { query })
   return {
     results: res.results.map(toAdminProblemRow),
     total: res.total,
@@ -88,8 +71,8 @@ export function batchSetProblemVisible(problemIds: number[], visible: boolean) {
 
 // 比赛「从题库中选择」用：列所有可见的公开题，不只是自己创建的
 export async function getLibraryProblemList(offset = 0, limit = 10, keyword: string) {
-  const res = await api.get<AdminProblemList>('admin/problems', {
-    params: { offset, limit, keyword, library: 1 },
+  const res = await call('GET /admin/problems', {
+    query: { offset, limit, keyword, library: 1 },
   })
   return {
     results: res.results.map(toAdminProblemRow),
@@ -98,18 +81,18 @@ export async function getLibraryProblemList(offset = 0, limit = 10, keyword: str
 }
 
 export function deleteProblem(id: number) {
-  return api.delete(`admin/problems/${id}`)
+  return call('DELETE /admin/problems/:id', { path: { id } })
 }
 
 // 比赛题与公开题共用一条删除路由，比赛由后端从题目推导
 export function deleteContestProblem(id: number) {
-  return api.delete(`admin/problems/${id}`)
+  return call('DELETE /admin/problems/:id', { path: { id } })
 }
 
 // 比赛题也走这条：后端是同一条 PUT admin/problems/:id，比赛由题目自己推导，
 // 所以不像新建那样需要分两个函数
 export function editProblem(problem: AdminProblem | BlankProblem) {
-  return api.put<AdminProblem>(`admin/problems/${(problem as AdminProblem).id}`, toProblemBody(problem) satisfies Partial<UpdateProblemRequest>)
+  return call('PUT /admin/problems/:id', { path: { id: (problem as AdminProblem).id }, body: toProblemBody(problem) })
 }
 
 export function toggleProblemVisible(problemID: number) {
@@ -123,6 +106,8 @@ export function generateFlowchartFromPythonCode(python: string) {
 }
 
 export function getProblem(id: string | number) {
+  // 还用老写法：返回值要的是 utils/types 里收窄过的 AdminProblem（languages 是 LANGUAGE[]），
+  // call 给的是契约原样的（string[]），出题页拿去就对不上类型。键见契约 'GET /admin/problems/:id'
   return api.get<AdminProblem>(`admin/problems/${id}`)
 }
 
@@ -243,7 +228,7 @@ export function uploadTestcases(file: File, options: { sql?: boolean } = {}) {
   if (options.sql) {
     form.append('sql', '1')
   }
-  return api.post<UploadTestCaseResponse>('admin/test-cases', form)
+  return call('POST /admin/test-cases', { body: form })
 }
 
 // SQL 题测试点预览：后端跑一遍初始化脚本+标准答案，返回数据表和期望结果展示数据
@@ -254,39 +239,37 @@ export function previewSQLTestcase(data: {
   /** 是不是题面上展示的那组（第 1 组）：增删改题只有它必须改到行 */
   shown: boolean
 }) {
-  return api.post<SqlDisplay>('admin/sql-test-cases/preview', data satisfies SqlPreviewRequest)
+  return call('POST /admin/sql-test-cases/preview', { body: data })
 }
 
 // 回显已上传的 SQL 测试点脚本内容（按 1.sql, 2.sql... 排序）
 export function getSQLTestcaseScripts(problemId: number) {
-  return api.get<SqlTestCaseScript[]>(`admin/problems/${problemId}/sql-scripts`)
+  return call('GET /admin/problems/:id/sql-scripts', { path: { id: problemId } })
 }
 
 // AI 根据标准答案生成一个 SQL 测试点初始化脚本
 export function generateSQLTestcase(data: { refSql: string; mode: 'query' | 'modify' }) {
-  return api.post<GenerateSqlTestCaseResponse>('admin/sql-test-cases/generate', data satisfies GenerateSqlTestCaseRequest)
+  return call('POST /admin/sql-test-cases/generate', { body: data })
 }
 
 // 编程题出题页：读回已有测试点的原文（太大的只给数量和大小）
 export function getTestCaseFiles(problemId: number) {
-  return api.get<TestCaseFiles>(`admin/problems/${problemId}/test-case-files`)
+  return call('GET /admin/problems/:id/test-case-files', { path: { id: problemId } })
 }
 
 // 拿标准答案自测语法要求
 export function checkAstRules(data: AstCheckRequest) {
-  return api.post<AstCheckResponse>('admin/ast-check', data satisfies AstCheckRequest)
+  return call('POST /admin/ast-check', { body: data })
 }
 
 // 出题页「挑战」的候选：拿这道题历史上做对的代码挖
 export function getChallengeSuggestions(problemId: number, language: string) {
-  return api.post<ChallengeSuggestionsResponse>(`admin/problems/${problemId}/challenge-suggestions`, {
-    language,
-  })
+  return call('POST /admin/problems/:id/challenge-suggestions', { path: { id: problemId }, body: { language } })
 }
 
 // AI 按题面和标准答案想几组测试输入（输出由标准答案跑）
 export function generateTestInputs(data: GenerateTestInputsRequest) {
-  return api.post<GenerateTestInputsResponse>('admin/test-inputs/generate', data satisfies GenerateTestInputsRequest)
+  return call('POST /admin/test-inputs/generate', { body: data })
 }
 
 /** 出站补默认值。字段名两边已经一致，不再做键名转换 */
@@ -327,12 +310,12 @@ function toProblemBody(problem: AdminProblem | BlankProblem) {
 }
 
 export function createProblem(problem: BlankProblem) {
-  return api.post<AdminProblem>('admin/problems', toProblemBody(problem) satisfies Partial<CreateProblemRequest>)
+  return call('POST /admin/problems', { body: toProblemBody(problem) })
 }
 
 export function createContestProblem(problem: BlankProblem) {
   // contestId 由 detail.vue 在提交前写进 problem 对象
-  return api.post<AdminProblem>(`admin/contests/${problem.contestId}/problems`, toProblemBody(problem) satisfies Partial<CreateProblemRequest>)
+  return call('POST /admin/contests/:contestId/problems', { path: { contestId: String(problem.contestId) }, body: toProblemBody(problem) })
 }
 
 /** 组件里的比赛对象是 snake_case，出站转成新后端要的 camelCase */
@@ -365,17 +348,15 @@ export function getContest(id: string) {
 }
 
 export function addProblemForContest(contestID: string, problemID: number, displayID: string) {
-  return api.post<AdminProblem>(`admin/contests/${contestID}/problems/from-public`, {
-    problemId: problemID,
-    displayId: displayID,
-  } satisfies AddContestProblemRequest)
+  return call('POST /admin/contests/:contestId/problems/from-public', {
+    path: { contestId: contestID },
+    body: { problemId: problemID, displayId: displayID },
+  })
 }
 
 /** 比赛题按这个顺序重新编号 1、2、3…（要给全这场比赛的题） */
 export function reorderContestProblems(contestID: string, problemIds: number[]) {
-  return api.put(`admin/contests/${contestID}/problems/order`, {
-    problemIds,
-  } satisfies ReorderContestProblemsRequest)
+  return call('PUT /admin/contests/:contestId/problems/order', { path: { contestId: contestID }, body: { problemIds } })
 }
 
 export function getWebsite() {
@@ -512,9 +493,7 @@ export function deleteExercise(id: number) {
 
 // 将竞赛题目转为公开题目
 export function makeProblemPublic(id: number, displayId: string) {
-  return api.post<AdminProblem>(`admin/problems/${id}/make-public`, {
-    displayId,
-  } satisfies MakeProblemPublicRequest)
+  return call('POST /admin/problems/:id/make-public', { path: { id }, body: { displayId } })
 }
 
 // 比赛辅助检查

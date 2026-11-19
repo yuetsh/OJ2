@@ -6,23 +6,14 @@
  * 否则 `/submissions/statistics` 会被当成 id 吞掉（Hono 按注册顺序匹配）。
  */
 
-import {
-  displayName,
-  FLOWCHART_PASS_GRADES,
-  NO_CLASS,
-  STUDENT_ROLES,
-  type ProblemLanguage,
-  type SubmissionLessons,
-  type SubmissionStatistics,
-  type SubmissionStatisticsGrid,
-  type TodaySubmissionStatistics,
-} from '@oj2/contract'
+import { displayName, FLOWCHART_PASS_GRADES, NO_CLASS, STUDENT_ROLES, type ProblemLanguage, type SubmissionStatisticsGrid } from '@oj2/contract'
 import { and, count, desc, eq, gte, inArray, isNull, lte, sql, type SQL } from 'drizzle-orm'
 import { Hono } from 'hono'
 
 import { optionalAuth, requireTeacher } from '../auth/middleware'
 import { db, schema } from '../db'
-import { failure, success } from '../http'
+import { endpoints } from '../endpoint'
+import { failure } from '../http'
 import { JudgeStatus, UNJUDGED_RESULTS, type JudgeStatusValue } from '../judge/status'
 import { type ContestEnv } from '../services/contest'
 import { getBooleanOption } from '../services/options'
@@ -33,6 +24,7 @@ import { parseDisplayIds, rounded } from '../util'
 import { scopedUsers } from '../services/users'
 
 export const submissionStatisticsRoutes = new Hono<ContestEnv>()
+const route = endpoints(submissionStatisticsRoutes)
 
 const ACCEPTED_RESULTS: JudgeStatusValue[] = [JudgeStatus.ACCEPTED, JudgeStatus.AST_CHECK_FAILED]
 
@@ -58,7 +50,7 @@ type TodayRow = {
  * 今天的提交一天也就几百到一千来条，整批拉回来在进程里分组，比写五六条各自 group by 的
  * SQL 好读，也只扫一遍 `create_time` 索引。
  */
-submissionStatisticsRoutes.get('/submissions/today-statistics', optionalAuth, async (c) => {
+route('GET /submissions/today-statistics', optionalAuth, async (c, ok) => {
   const user = c.get('user')
   /**
    * 「提交列表对学生全开」关掉时（考试那种场合）不给题目这张表 —— 总数、正确率
@@ -119,7 +111,7 @@ submissionStatisticsRoutes.get('/submissions/today-statistics', optionalAuth, as
         .slice(0, 8)
     : []
 
-  return success(c, {
+  return ok({
     asOf: new Date().toISOString(),
     total: rows.length,
     accepted: rows.filter(isAccepted).length,
@@ -142,7 +134,7 @@ submissionStatisticsRoutes.get('/submissions/today-statistics', optionalAuth, as
         }
       : null,
     problems,
-  } satisfies TodaySubmissionStatistics)
+  })
 })
 
 /**
@@ -219,7 +211,7 @@ async function statisticsScope(c: { req: { query(name: string): string | undefin
   return { ok: true, filters, problemCount: displayIds.length }
 }
 
-submissionStatisticsRoutes.get('/submissions/statistics', requireTeacher, async (c) => {
+route('GET /submissions/statistics', requireTeacher, async (c, ok) => {
   const scope = await statisticsScope(c)
   if (!scope.ok) return failure(c, scope.status, scope.code, scope.message)
   const filters = scope.filters
@@ -388,7 +380,7 @@ submissionStatisticsRoutes.get('/submissions/statistics', requireTeacher, async 
   let personCount = rosterRows.length
   if (personCount && personCount < doneCount) personCount = doneCount
 
-  return success(c, {
+  return ok({
     submissionCount,
     acceptedCount,
     judgingCount,
@@ -398,7 +390,7 @@ submissionStatisticsRoutes.get('/submissions/statistics', requireTeacher, async 
     dataUnaccepted,
     dataAttempted,
     results,
-  } satisfies SubmissionStatistics)
+  })
 })
 
 /** 方块串一次最多给多少条。一个班一个月七八百条，5000 是全年级查一周的量 */
@@ -408,7 +400,7 @@ const GRID_LIMIT = 5000
  * 统计页的方块串：范围内每个学生的每一次提交（口径见契约 submissionStatisticsGridSchema）。
  * 班级和学生名的匹配和统计接口同一套（scopedUsers：班级精确、名字包含）。
  */
-submissionStatisticsRoutes.get('/submissions/statistics/grid', requireTeacher, async (c) => {
+route('GET /submissions/statistics/grid', requireTeacher, async (c, ok) => {
   const scope = await statisticsScope(c)
   if (!scope.ok) return failure(c, scope.status, scope.code, scope.message)
   const filters = [...scope.filters]
@@ -512,12 +504,12 @@ submissionStatisticsRoutes.get('/submissions/statistics/grid', requireTeacher, a
     }
   }
 
-  return success(c, {
+  return ok({
     problems: ordered.map((row) => ({ problemDisplayId: row.displayId, title: row.title })),
     rows: [...byUser.values()],
     classSizes,
     truncated,
-  } satisfies SubmissionStatisticsGrid)
+  })
 })
 
 /** 相邻两条提交隔这么久，就当下课了、后面的是另一段 */
@@ -695,7 +687,7 @@ type LessonAggRow = {
  * 再标出哪几段算课，最后用 grouping sets 一次聚合出下面五种粒度 —— 不走方块串那个明细
  * 接口在前端切，是因为那边最多给 5000 条，「这学期」就不止这个数，截断之后课会少算。
  */
-submissionStatisticsRoutes.get('/submissions/statistics/lessons', requireTeacher, async (c) => {
+route('GET /submissions/statistics/lessons', requireTeacher, async (c, ok) => {
   const range = statisticsRange(c)
   if (!range) return failure(c, 400, 'invalid-request', 'end is required')
   const limit = Math.min(LESSONS_MAX, Math.max(1, Number.parseInt(c.req.query('limit') ?? '', 10) || LESSONS_DEFAULT))
@@ -960,7 +952,7 @@ submissionStatisticsRoutes.get('/submissions/statistics/lessons', requireTeacher
       total: row.total,
     }))
 
-  return success(c, {
+  return ok({
     lessons,
     scattered,
     hardProblems: hardRanked.flatMap((row) => {
@@ -980,5 +972,5 @@ submissionStatisticsRoutes.get('/submissions/statistics/lessons', requireTeacher
       ]
     }),
     hasMore,
-  } satisfies SubmissionLessons)
+  })
 })

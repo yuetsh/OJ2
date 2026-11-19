@@ -622,3 +622,47 @@ export type SqlDisplay = z.infer<typeof sqlDisplaySchema>
 export type SqlDisplayTable = z.infer<typeof sqlDisplayTableSchema>
 export type SqlDisplayColumn = z.infer<typeof sqlDisplayColumnSchema>
 export type ProblemStats = z.infer<typeof problemStatsSchema>
+
+/**
+ * 题目列表的查询参数（`GET /problems`）。只约束前端怎么传，后端照旧自己读字符串；
+ * 空串和 undefined 一样会被前端丢掉（见 apps/web/src/utils/api.ts 的 withQuery）
+ */
+export interface ProblemListQuery {
+  /** 后端不读，前端一直带着 */
+  paging?: boolean
+  offset?: number
+  limit?: number
+  keyword?: string
+  tag?: string
+  difficulty?: string
+  author?: string
+  /** problemListSortSchema 认不出的落到默认（最新创建） */
+  sort?: string
+  type?: string
+  /** '1' = 只看没做完（没登录时后端忽略） */
+  undone?: string
+  /** 课堂任务「选题」：只列能用这种语言交的题 */
+  language?: string
+  /** '1' = 只列打开了「让学生自己画」的题 */
+  flowchart?: string
+}
+
+/** 题库（学生端）的接口。键的写法和用法见 endpoints.ts */
+export interface ProblemEndpoints {
+  'GET /problems': { query: ProblemListQuery; response: ProblemList }
+  /** 题目列表顶上那行和左栏的进度；没登录是 null */
+  'GET /problems/progress': { response: ProblemProgress | null }
+  /** language 只数能用它交的题，flowchart=1 只数打开了画流程图的题（课堂布置选题用） */
+  'GET /problem-tags': { query: { language?: string; flowchart?: '1' }; response: Tag[] }
+  /** 「随便来一道」：回题号（displayId）；一道都挑不出来是 404 no-problems */
+  'GET /problems/random': { query: { tag?: string; type?: string; language?: string }; response: string }
+  /** all=1 连没公开的题的作者也列 */
+  'GET /problem-authors': { query: { all?: '1' | '0' }; response: ProblemAuthor[] }
+  /** problems 是逗号分隔的题号（最多 20 个） */
+  'GET /challenges': { query: { problems: string; language: string }; response: ChallengeList }
+  'GET /problems/:displayId/similar': { response: SimilarProblem[] }
+  /** 前端拿到后还要过 contract() 运行时闸门（apps/web/src/utils/contract.ts） */
+  'GET /problems/:displayId': { response: ProblemDetail }
+  /** id 是内部题号（problem.id），比赛题也能查 */
+  'GET /problems/:id/stats': { response: ProblemStats }
+}
