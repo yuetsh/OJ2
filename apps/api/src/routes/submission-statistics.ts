@@ -28,7 +28,9 @@ import { type ContestEnv } from '../services/contest'
 import { getBooleanOption } from '../services/options'
 import { lessonDoneCounts } from '../services/lesson'
 import { calendarDay, dayStart, localTime } from '../time'
-import { isAdminRole, parseDisplayIds, rounded, scopedUsers } from './helpers'
+import { isAdminRole } from '../auth/roles'
+import { parseDisplayIds, rounded } from '../util'
+import { scopedUsers } from '../services/users'
 
 export const submissionStatisticsRoutes = new Hono<ContestEnv>()
 

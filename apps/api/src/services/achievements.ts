@@ -5,7 +5,7 @@ import { publishAchievementNotification } from '../events'
 import { calendarDay, dayNumber, localHour, localTime, weekStart } from '../time'
 import { findMetric } from './achievement-metrics'
 import { isAccepted, JudgeStatus } from '../judge/status'
-import { asRecord } from '../routes/helpers'
+import { asRecord } from '../util'
 import { isMascotMetric, MASCOT_METRIC_PREFIX, refreshMascotMetricsForAll, settleMascotAchievements } from './mascot-achievements'
 
 function numberMetric(metrics: Record<string, unknown>, key: string) {

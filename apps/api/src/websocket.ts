@@ -8,7 +8,7 @@ import { db, schema } from './db'
 import { parseSubmissionEvent, submissionUpdateChannel, userSubmissionTopic } from './judge/events'
 import { JudgeStatus } from './judge/status'
 import { createSubscriberRedis } from './redis'
-import { asRecord } from './routes/helpers'
+import { asRecord } from './util'
 import {
   classEventChannel,
   classEventTopic,

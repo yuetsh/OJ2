@@ -1,8 +1,8 @@
 import { HINT_LEVEL_COMPILE, HINT_MAX_LEVEL } from '@oj2/contract'
-import { and, desc, eq, gt, gte, isNull } from 'drizzle-orm'
+import { and, count, desc, eq, gt, gte, isNull, notInArray } from 'drizzle-orm'
 
 import { db, schema } from '../db'
-import { JudgeStatus } from '../judge/status'
+import { JudgeStatus, NON_FAILURE_RESULTS } from '../judge/status'
 
 /**
  * AI 提示的等级阶梯（AI 时代 OJ 设计 2.2 / 2.6）。
@@ -111,4 +111,20 @@ export async function decideHintLevel(
   const unlocked = ladder.level < HINT_MAX_LEVEL && (await hasNewerSubmission(userId, problemId, ladder.anchor))
   if (more && unlocked) return { level: ladder.level + 1, canEscalate: false }
   return { level: ladder.level, canEscalate: unlocked }
+}
+
+/**
+ * 这个用户在这道题上失败了几次 —— 也就是 AI 提示的解锁进度。
+ *
+ * 题目详情下发的 `myFailedCount` 和 `POST /ai/hint` 的服务端闸门必须用**同一个**口径，
+ * 所以两边都走这里。原来是各写各的：详情那边 `notInArray(result, [0, 10])` 把
+ * 等待评分 / 正在评分也算成失败，连点三次提交就能让按钮亮起来，而 hint 端点排掉了
+ * 这两个状态，于是按钮亮着、点下去回 `hint-locked`。
+ */
+export async function countFailedSubmissions(userId: number, problemId: number) {
+  const [failed] = await db
+    .select({ value: count() })
+    .from(schema.submission)
+    .where(and(eq(schema.submission.userId, userId), eq(schema.submission.problemId, problemId), notInArray(schema.submission.result, NON_FAILURE_RESULTS)))
+  return failed?.value ?? 0
 }

@@ -9,7 +9,7 @@ import { templateForLanguage } from '../judge/run'
 import { parseProblemTemplate } from '../judge/template'
 import { runTrial, TrialBusyError, TrialUserLimitError } from '../judge/trial'
 import { canAccessContest, findAccessibleContest } from '../services/contest'
-import { isAdminRole } from './helpers'
+import { isAdminRole } from '../auth/roles'
 
 export const trialRunRoutes = new Hono<AppEnv>()
 

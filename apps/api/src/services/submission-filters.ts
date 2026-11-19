@@ -1,7 +1,8 @@
 import { and, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm'
 
 import { db, schema } from '../db'
-import { classCondition, parseDisplayIds } from '../routes/helpers'
+import { classCondition } from './users'
+import { parseDisplayIds } from '../util'
 import { usernameCondition } from './username-search'
 
 /**

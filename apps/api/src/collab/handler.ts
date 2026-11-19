@@ -2,9 +2,8 @@ import { and, desc, eq, isNull, sql } from 'drizzle-orm'
 
 import { touchSession } from '../auth/session'
 import { db, schema } from '../db'
-import { toAdminType, type StatisticInfo } from '@oj2/contract'
+import { type StatisticInfo, TEACHER_ROLES, toAdminType } from '@oj2/contract'
 
-import { TEACHER_ROLES } from '../routes/helpers'
 import {
   addRequest,
   addTeacher,

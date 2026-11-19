@@ -28,7 +28,10 @@ import { consumeToken } from '../services/throttling'
 import { buildWordFrequencies } from '../services/word-frequency'
 import { dayStart } from '../time'
 import { unknownDisplayIds } from '../services/submission-filters'
-import { classCondition, isAdminRole, isTeacherOrAbove, matchedUsers, asRecord, parseDisplayIds, queryInteger, scopedUsers, rounded } from './helpers'
+import { classCondition, matchedUsers, scopedUsers } from '../services/users'
+import { isAdminRole, isTeacherOrAbove } from '../auth/roles'
+import { asRecord, parseDisplayIds, rounded } from '../util'
+import { queryInteger } from './helpers'
 
 export const flowchartRoutes = new Hono<AppEnv>()
 

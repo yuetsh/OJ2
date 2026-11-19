@@ -8,7 +8,8 @@ import { failure, success } from '../http'
 import { UNJUDGED_RESULTS, type JudgeStatusValue } from '../judge/status'
 import { canAccessContest, contestDetailsAllowed, findAccessibleContest } from '../services/contest'
 import { accepted } from '../services/learning-stats'
-import { isAdminRole, isTeacherOrAbove, queryInteger } from './helpers'
+import { isAdminRole, isTeacherOrAbove } from '../auth/roles'
+import { queryInteger } from './helpers'
 
 export const problemStatsRoutes = new Hono<AppEnv>()
 

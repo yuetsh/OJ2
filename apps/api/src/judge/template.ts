@@ -1,3 +1,5 @@
+import { asRecord } from '../util'
+
 export function parseProblemTemplate(template: string) {
   const section = (name: string) => template.match(new RegExp(`//${name} BEGIN\\n([\\s\\S]+?)//${name} END`))?.[1] ?? ''
 
@@ -6,6 +8,16 @@ export function parseProblemTemplate(template: string) {
     template: section('TEMPLATE'),
     append: section('APPEND'),
   }
+}
+
+/** 题面下发给学生的模板：每种语言只给 TEMPLATE 段，PREPEND / APPEND 判题时才拼上 */
+export function publicTemplates(value: unknown) {
+  const templates: Record<string, string> = {}
+  for (const [language, raw] of Object.entries(asRecord(value))) {
+    if (typeof raw !== 'string') continue
+    templates[language] = parseProblemTemplate(raw).template
+  }
+  return templates
 }
 
 /**

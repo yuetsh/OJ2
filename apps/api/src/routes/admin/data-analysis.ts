@@ -35,7 +35,8 @@ import {
   dataAnalysisStepError,
   runDataAnalysis,
 } from '../../services/data-analysis'
-import { queryInteger, sampleUser } from '../helpers'
+import { queryInteger } from '../helpers'
+import { sampleUser } from '../../services/users'
 
 export const adminDataAnalysisRoutes = new Hono<AppEnv>()
 

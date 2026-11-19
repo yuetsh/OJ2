@@ -33,7 +33,8 @@ import {
   WEEK_MS,
   type Standing,
 } from '../services/ranking'
-import { isTeacherOrAbove, sampleUser } from './helpers'
+import { isTeacherOrAbove } from '../auth/roles'
+import { sampleUser } from '../services/users'
 
 /**
  * 排名页（设计稿「排名重设计」G1–G3）。口径见契约 `ranking.ts` 的注释：

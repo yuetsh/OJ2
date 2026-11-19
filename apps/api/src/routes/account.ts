@@ -28,7 +28,9 @@ import { getUserProfileById } from '../services/profile'
 import { clientIp, countAttempt, lockoutRemaining, type AttemptRule } from '../services/throttling'
 import { audienceWhere, loadEntrants, rankedStudents, SOLVED_RESULTS, standings } from '../services/ranking'
 import { localTime, termStart, weekStart } from '../time'
-import { asRecord, isTeacherOrAbove, sampleUser } from './helpers'
+import { asRecord } from '../util'
+import { isTeacherOrAbove } from '../auth/roles'
+import { sampleUser } from '../services/users'
 
 export const accountRoutes = new Hono<AppEnv>()
 

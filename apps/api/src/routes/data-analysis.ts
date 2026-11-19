@@ -35,7 +35,8 @@ import {
   dataAnalysisAssetsPayload,
   runDataAnalysis,
 } from '../services/data-analysis'
-import { queryInteger, rosterCondition } from './helpers'
+import { queryInteger } from './helpers'
+import { rosterCondition } from '../services/users'
 
 export const dataAnalysisRoutes = new Hono<AppEnv>()
 

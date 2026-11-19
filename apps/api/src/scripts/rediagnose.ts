@@ -4,7 +4,7 @@ import { db, schema } from '../db'
 import { diagnoseRuntimeError, templateForLanguage, type JudgeCase } from '../judge/run'
 import { JudgeStatus } from '../judge/status'
 import { parseProblemTemplate } from '../judge/template'
-import { asRecord } from '../routes/helpers'
+import { asRecord } from '../util'
 
 /**
  * 把库里运行时错误的诊断（`statistic_info.runtime_error`）按现在的规则重做一遍。

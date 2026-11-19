@@ -13,7 +13,6 @@ import {
   reorderLabelingsRequestSchema,
   saveLabelingRequestSchema,
   type AdminLabeling,
-  type AdminLabelingItem,
   type AdminLabelingListItem,
 } from '@oj2/contract'
 import { and, asc, countDistinct, eq, inArray, sql } from 'drizzle-orm'
@@ -23,14 +22,11 @@ import { requireTeacher, type AppEnv } from '../../auth/middleware'
 import { db, schema } from '../../db'
 import { failure, parseBody, success } from '../../http'
 import { sniffImageExtension } from '../../services/image'
-import { IMAGE_TYPES, imageSize, itemColumns, labelingSaveError, type ItemRow } from '../../services/labeling'
-import { queryInteger, sampleUser } from '../helpers'
+import { adminItem, IMAGE_TYPES, imageSize, itemColumns, labelingSaveError } from '../../services/labeling'
+import { queryInteger } from '../helpers'
+import { sampleUser } from '../../services/users'
 
 export const adminLabelingRoutes = new Hono<AppEnv>()
-
-export function adminItem(row: ItemRow): AdminLabelingItem {
-  return { id: row.id, text: row.text, hasImage: row.imageType !== null, answer: row.answer, spans: row.spans, boxes: row.boxes, reason: row.reason }
-}
 
 function selectItems(labelingId: number) {
   return db

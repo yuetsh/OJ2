@@ -30,7 +30,9 @@ import {
   projectFromContent,
   tutorialProblems,
 } from '../../services/tutorial'
-import { asRecord, queryInteger, sampleUser } from '../helpers'
+import { asRecord } from '../../util'
+import { queryInteger } from '../helpers'
+import { sampleUser } from '../../services/users'
 
 export const adminTutorialRoutes = new Hono<AppEnv>()
 

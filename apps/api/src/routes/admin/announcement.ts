@@ -5,7 +5,8 @@ import { Hono } from 'hono'
 import { requireSuperAdmin, type AppEnv } from '../../auth/middleware'
 import { db, schema } from '../../db'
 import { failure, parseBody, success } from '../../http'
-import { queryInteger, sampleUser } from '../helpers'
+import { queryInteger } from '../helpers'
+import { sampleUser } from '../../services/users'
 
 export const adminAnnouncementRoutes = new Hono<AppEnv>()
 

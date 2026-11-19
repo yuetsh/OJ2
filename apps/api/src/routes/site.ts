@@ -7,7 +7,7 @@ import { config } from '../config'
 import { db, schema } from '../db'
 import { failure, success } from '../http'
 import { getWebsiteOptions } from '../services/options'
-import { stripClassPrefix } from './helpers'
+import { stripClassPrefix } from '../services/users'
 
 export const siteRoutes = new Hono()
 

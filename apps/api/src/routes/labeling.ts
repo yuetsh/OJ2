@@ -22,9 +22,9 @@ import { optionalAuth, requireAuth, requireTeacher, type AppEnv } from '../auth/
 import { db, schema } from '../db'
 import { failure, parseBody, success } from '../http'
 import { suggestActiveClass } from '../services/class-activity'
-import { boxesError, firstCorrect, itemColumns, judge, spansError, type ItemRow } from '../services/labeling'
-import { adminItem } from './admin/labeling'
-import { queryInteger, rosterCondition } from './helpers'
+import { adminItem, boxesError, firstCorrect, itemColumns, judge, spansError, type ItemRow } from '../services/labeling'
+import { queryInteger } from './helpers'
+import { rosterCondition } from '../services/users'
 
 export const labelingRoutes = new Hono<AppEnv>()
 

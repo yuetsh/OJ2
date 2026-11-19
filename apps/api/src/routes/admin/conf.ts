@@ -1,10 +1,11 @@
 import {
-  updateWebsiteConfigRequestSchema,
   type DashboardInfo,
   type JudgeServer,
   type JudgeServerList,
   type OrphanImage,
   type OrphanTestCase,
+  TEACHER_ROLES,
+  updateWebsiteConfigRequestSchema,
   type UploadImageResponse,
   type WebsiteConfig,
 } from '@oj2/contract'
@@ -23,11 +24,10 @@ import { sniffImageExtension } from '../../services/image'
 import { getWebsiteOptions } from '../../services/options'
 import { calendarDay, dayStart, localTime, termStart, weekStart } from '../../time'
 import { displayName, STUDENT_ROLES } from '@oj2/contract'
-import { TEACHER_ROLES } from '../helpers'
 import { onlineUserIds } from '../../auth/presence'
 import { JudgeStatus } from '../../judge/status'
 import { suggestActiveClass } from '../../services/class-activity'
-import { classKeywordCondition } from '../helpers'
+import { classKeywordCondition } from '../../services/users'
 
 export const adminConfRoutes = new Hono<AppEnv>()
 

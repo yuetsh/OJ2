@@ -9,7 +9,7 @@ import { challengesFor, judgeChallenges, recordChallengeSuccesses, type Challeng
 import { recordSolvedAndNotify } from '../services/problemset'
 import { checkAst, type AstRule } from './ast'
 import { publishSubmissionUpdate } from './events'
-import { asRecord } from '../routes/helpers'
+import { asRecord } from '../util'
 import type { JudgeJobData } from './job'
 import { isAccepted, JudgeStatus, type JudgeStatusValue } from './status'
 import { parseProblemTemplate, shiftCompileLines } from './template'

@@ -25,7 +25,8 @@ import { db, schema } from '../db'
 import { failure, parseBody, success } from '../http'
 import { suggestActiveClass } from '../services/class-activity'
 import { buildReview, cleanEdits, editsError, passes, runTraining, selectItems, splitItems } from '../services/model-training'
-import { queryInteger, rosterCondition } from './helpers'
+import { queryInteger } from './helpers'
+import { rosterCondition } from '../services/users'
 
 export const modelTrainingRoutes = new Hono<AppEnv>()
 

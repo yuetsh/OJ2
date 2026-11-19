@@ -25,12 +25,14 @@ import { failure, parseBody, readJson, success } from '../http'
 import { streamChat, streamWhole } from '../services/ai'
 import { generateFilteredHint } from '../services/hint-filter'
 import { buildReport } from '../services/learning-stats'
-import { decideHintLevel } from '../services/hint-level'
+import { countFailedSubmissions, decideHintLevel } from '../services/hint-level'
 import { hintDiagnosis, hintPrompt, referenceAnswer } from '../services/hint-diagnosis'
 import { classDetail, classPk } from '../services/ranking'
 import { consumeToken } from '../services/throttling'
 import { dayNumber, localWeekday } from '../time'
-import { countFailedSubmissions, isTeacherOrAbove, asRecord, queryInteger } from './helpers'
+import { isTeacherOrAbove } from '../auth/roles'
+import { asRecord } from '../util'
+import { queryInteger } from './helpers'
 
 export const aiRoutes = new Hono<AppEnv>()
 

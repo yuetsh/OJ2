@@ -12,7 +12,8 @@ import { and, count, countDistinct, desc, eq, gte, inArray, isNotNull, isNull, l
 
 import { db, schema } from '../db'
 import { JudgeStatus } from '../judge/status'
-import { sampleUser, rounded } from '../routes/helpers'
+import { sampleUser } from './users'
+import { rounded } from '../util'
 import { termStart, weekStart } from '../time'
 import { cached } from './cache'
 

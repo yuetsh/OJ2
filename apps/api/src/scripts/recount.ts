@@ -2,7 +2,7 @@ import { eq, sql } from 'drizzle-orm'
 
 import { db, schema } from '../db'
 import { JudgeStatus, isAccepted } from '../judge/status'
-import { asRecord } from '../routes/helpers'
+import { asRecord } from '../util'
 import { metaAchievements, refreshUnlockedCount, rescanAchievement } from '../services/achievements'
 import { MASCOT_METRIC_PREFIX } from '../services/mascot-achievements'
 

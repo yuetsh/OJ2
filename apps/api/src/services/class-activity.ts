@@ -3,7 +3,7 @@ import { and, desc, eq, gte, inArray, isNotNull, isNull, sql } from 'drizzle-orm
 
 import { db, schema } from '../db'
 import { JudgeStatus } from '../judge/status'
-import { classCondition } from '../routes/helpers'
+import { classCondition } from './users'
 
 /**
  * 课堂上「谁做了哪道题」的取数口径：课堂条、任务页、自学情况、后台首页「正在上课的班」

@@ -22,7 +22,9 @@ import { failure, parseBody, success } from '../http'
 import { JudgeStatus } from '../judge/status'
 import { problemStates } from '../services/problem-progress'
 import { tutorialProblems } from '../services/tutorial'
-import { asRecord, queryInteger, sampleUser } from './helpers'
+import { asRecord } from '../util'
+import { queryInteger } from './helpers'
+import { sampleUser } from '../services/users'
 
 export const contentRoutes = new Hono<AppEnv>()
 

@@ -24,20 +24,14 @@ import { astRequirements } from '../judge/ast'
 import { challengeList } from '../services/challenge'
 import { failure, success } from '../http'
 import { JudgeStatus } from '../judge/status'
+import { publicTemplates } from '../judge/template'
 import { buildProblemProgress, problemStates, allProblemUserCounts, problemUserCounts } from '../services/problem-progress'
-import { asFilterValue, countFailedSubmissions, asRecord, queryInteger, sampleUser } from './helpers'
+import { asFilterValue, queryInteger } from './helpers'
+import { countFailedSubmissions } from '../services/hint-level'
+import { asRecord } from '../util'
+import { sampleUser } from '../services/users'
 
 export const problemRoutes = new Hono<AppEnv>()
-
-function publicTemplates(value: unknown) {
-  const templates: Record<string, string> = {}
-  for (const [language, raw] of Object.entries(asRecord(value))) {
-    if (typeof raw !== 'string') continue
-    const match = raw.match(/\/\/TEMPLATE BEGIN\n([\s\S]+?)\/\/TEMPLATE END/)
-    templates[language] = match?.[1] ?? ''
-  }
-  return templates
-}
 
 async function getProblemStatuses(userId: number | undefined) {
   if (!userId) return {}

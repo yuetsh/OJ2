@@ -31,7 +31,10 @@ import {
   type ContestEnv,
 } from '../services/contest'
 import { countAttempt, lockoutRemaining, type AttemptRule } from '../services/throttling'
-import { asRecord, publicTemplates, queryInteger, sampleUser } from './helpers'
+import { asRecord } from '../util'
+import { publicTemplates } from '../judge/template'
+import { queryInteger } from './helpers'
+import { sampleUser } from '../services/users'
 
 export const contestRoutes = new Hono<ContestEnv>()
 

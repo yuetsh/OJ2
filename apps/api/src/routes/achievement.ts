@@ -14,7 +14,7 @@ import { db, schema } from '../db'
 import { failure, parseBody, success } from '../http'
 import { isMascotMetric, MASCOT_METRIC_PREFIX } from '../services/mascot-achievements'
 import { currentWeekStreak } from '../services/problem-progress'
-import { asRecord } from './helpers'
+import { asRecord } from '../util'
 
 export const achievementRoutes = new Hono<AppEnv>()
 

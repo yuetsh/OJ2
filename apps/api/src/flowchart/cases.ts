@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 
 import { config } from '../config'
 import type { schema } from '../db'
-import { asRecord } from '../routes/helpers'
+import { asRecord } from '../util'
 import { readInfo } from '../services/test-case'
 
 /** 拿来在图上走一遍的一组数据 */

@@ -20,7 +20,8 @@ import type { AuthUser } from '../../auth/session'
 import { db, schema } from '../../db'
 import { failure, parseBody, success } from '../../http'
 import { recalculateBadge, resyncProgress } from '../../services/problemset'
-import { queryInteger, sampleUser } from '../helpers'
+import { queryInteger } from '../helpers'
+import { sampleUser } from '../../services/users'
 import { ownsOrSuper } from '../../services/permissions'
 
 export const adminProblemSetRoutes = new Hono<AppEnv>()

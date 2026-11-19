@@ -3,7 +3,7 @@ import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
 
 import { db, schema } from '../db'
 import { isAccepted, UNJUDGED_RESULTS } from '../judge/status'
-import { asRecord } from '../routes/helpers'
+import { asRecord } from '../util'
 import { calendarDay, dayNumber, dayText, weekStart } from '../time'
 import { accepted } from './learning-stats'
 import { cached } from './cache'

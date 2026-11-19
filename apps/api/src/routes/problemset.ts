@@ -20,7 +20,10 @@ import { db, schema } from '../db'
 import { failure, parseBody, success } from '../http'
 import { JudgeStatus, NON_FAILURE_RESULTS } from '../judge/status'
 import { assigningSql, computeProgress, problemSetLockCutoffs, problemSetLocksFor } from '../services/problemset'
-import { asRecord, isTeacherOrAbove, queryInteger, rosterCondition, sampleUser } from './helpers'
+import { asRecord } from '../util'
+import { isTeacherOrAbove } from '../auth/roles'
+import { queryInteger } from './helpers'
+import { rosterCondition, sampleUser } from '../services/users'
 
 export const problemsetRoutes = new Hono<AppEnv>()
 

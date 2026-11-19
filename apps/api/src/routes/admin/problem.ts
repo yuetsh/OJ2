@@ -49,7 +49,9 @@ import { getTopReactions } from '../../services/reaction'
 import { canEditProblem, canManageAllProblems, ownsOrSuper } from '../../services/permissions'
 import { problemUserCounts } from '../../services/problem-progress'
 import { findTagsByName, normalizeTagNames } from '../../services/problem-tags'
-import { asRecord, queryInteger, sampleUser } from '../helpers'
+import { asRecord } from '../../util'
+import { queryInteger } from '../helpers'
+import { sampleUser } from '../../services/users'
 
 export const adminProblemRoutes = new Hono<AppEnv>()
 

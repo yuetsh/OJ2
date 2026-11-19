@@ -19,7 +19,9 @@ import { failure, success } from '../../http'
 import { accepted } from '../../services/learning-stats'
 import { defaultClassFor } from '../../services/ranking'
 import { exerciseCountColumn, tutorialProblems } from '../../services/tutorial'
-import { queryInteger, rosterCondition, rounded } from '../helpers'
+import { queryInteger } from '../helpers'
+import { rosterCondition } from '../../services/users'
+import { rounded } from '../../util'
 
 /**
  * 自学情况：教程读了没、读了多久。

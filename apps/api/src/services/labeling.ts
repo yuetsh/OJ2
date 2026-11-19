@@ -12,6 +12,7 @@ import {
   spanFeedback,
   spanMistakes,
   spansEqual,
+  type AdminLabelingItem,
   type LabelingBox,
   type LabelingKind,
   type LabelingSpan,
@@ -179,4 +180,9 @@ export const IMAGE_TYPES: Record<string, string> = {
   '.jpg': 'image/jpeg',
   '.gif': 'image/gif',
   '.bmp': 'image/bmp',
+}
+
+/** 后台出题页、老师看进度页共用的条目形状：带答案，所以只给老师 */
+export function adminItem(row: ItemRow): AdminLabelingItem {
+  return { id: row.id, text: row.text, hasImage: row.imageType !== null, answer: row.answer, spans: row.spans, boxes: row.boxes, reason: row.reason }
 }

@@ -1,6 +1,6 @@
 import type { FlowchartCaseResult } from '@oj2/contract'
 
-import { asRecord } from '../routes/helpers'
+import { asRecord } from '../util'
 
 /**
  * 没走对的图，跑完以后再请 AI 看一眼：错在哪、怎么改。

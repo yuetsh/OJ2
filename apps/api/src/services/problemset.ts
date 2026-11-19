@@ -2,7 +2,7 @@ import { and, asc, eq, inArray, notInArray, sql } from 'drizzle-orm'
 
 import { db, schema } from '../db'
 import { publishAchievementNotification } from '../events'
-import { asRecord } from '../routes/helpers'
+import { asRecord } from '../util'
 import { updateAchievementsForProblemSet } from './achievements'
 
 type BadgeRow = typeof schema.problemsetBadge.$inferSelect
