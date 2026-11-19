@@ -77,9 +77,7 @@ function reset() {
 
 <template>
   <div>
-    <p style="font-weight: 500; font-size: 16px; margin-bottom: 8px">
-      {{ data.question }}
-    </p>
+    <p style="font-weight: 500; font-size: 16px; margin-bottom: 8px; white-space: pre-wrap">{{ data.question }}</p>
     <p style="color: var(--learn-muted); font-size: 13px; margin: 0 0 12px">点击你认为有错误的代码行（可多选）。</p>
 
     <!-- 不折行：长行整组一起横着滚，每行一样宽（= 最长那行），和正文的代码块一样 -->

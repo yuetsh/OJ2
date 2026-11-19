@@ -69,12 +69,25 @@ function reset() {
   allCorrect.value = false
 }
 
+/**
+ * 比之前宽一点：全角符号当半角（中文输入法打出的 `！` `＜` `＆＆`），符号两边的空格不算
+ * （`i<=6` 和 `i <= 6` 一样）。字母数字之间的空格还算数，`int i` 和 `inti` 不一样。
+ */
+function normalizeBlank(s: string) {
+  return s
+    .normalize('NFKC')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/ ?([^\w\s\u4e00-\u9fff]) ?/g, '$1')
+}
+
 function submit() {
   if (allCorrect.value) return
   const wrong = new Set<number>()
   for (const seg of segments.value) {
     if (seg.type !== 'blank') continue
-    if (!seg.answers.includes(userInputs.value[seg.index]?.trim() ?? '')) {
+    const typed = normalizeBlank(userInputs.value[seg.index] ?? '')
+    if (!seg.answers.some((answer) => normalizeBlank(answer) === typed)) {
       wrong.add(seg.index)
     }
   }
@@ -93,9 +106,7 @@ function inputWidth(idx: number): string {
 
 <template>
   <div>
-    <p style="font-weight: 500; font-size: 16px; margin-bottom: 12px">
-      {{ data.question }}
-    </p>
+    <p style="font-weight: 500; font-size: 16px; margin-bottom: 12px; white-space: pre-wrap">{{ data.question }}</p>
 
     <div
       :style="{

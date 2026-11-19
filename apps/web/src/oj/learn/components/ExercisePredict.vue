@@ -54,9 +54,7 @@ function reset() {
 
 <template>
   <div>
-    <p style="font-weight: 500; font-size: 16px; margin-bottom: 12px">
-      {{ data.question }}
-    </p>
+    <p style="font-weight: 500; font-size: 16px; margin-bottom: 12px; white-space: pre-wrap">{{ data.question }}</p>
 
     <pre
       :style="{

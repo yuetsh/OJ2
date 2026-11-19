@@ -104,9 +104,7 @@ const lineHtml = computed<string[]>(() => highlightLines(data.value.lines, props
 
 <template>
   <div>
-    <p :style="{ fontWeight: 500, fontSize: '16px', marginBottom: isDesktop ? '12px' : '8px' }">
-      {{ data.question }}
-    </p>
+    <p :style="{ fontWeight: 500, fontSize: '16px', marginBottom: isDesktop ? '12px' : '8px', whiteSpace: 'pre-wrap' }">{{ data.question }}</p>
     <p v-if="!isDesktop" style="color: var(--learn-muted); font-size: 13px; margin: 0 0 12px">先点一行，再点它该去的位置。</p>
 
     <!-- 不折行：长行整组一起横着滚，每行一样宽（= 最长那行），和正文的代码块一样 -->

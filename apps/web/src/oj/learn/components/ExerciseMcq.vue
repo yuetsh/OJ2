@@ -79,9 +79,7 @@ function optionType(idx: number): 'default' | 'primary' | 'success' {
 
 <template>
   <div>
-    <p class="question">
-      {{ data.question }}
-    </p>
+    <p class="question">{{ data.question }}</p>
 
     <div class="opts" :class="{ wide: twoColumns }">
       <button v-for="(opt, idx) in data.options" :key="idx" type="button" class="opt" :class="optionType(idx)" @click="select(idx)">
@@ -105,6 +103,8 @@ function optionType(idx: number): 'default' | 'primary' | 'success' {
 
 <style scoped>
 .question {
+  /* 题干里可以带几行代码，换行和缩进要留着 */
+  white-space: pre-wrap;
   font-weight: 600;
   font-size: 15px;
   line-height: 1.6;

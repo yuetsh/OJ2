@@ -122,9 +122,7 @@ function dotStyle(color: string): Record<string, string> {
 
 <template>
   <div>
-    <p style="font-weight: 500; font-size: 16px; margin-bottom: 8px">
-      {{ data.question }}
-    </p>
+    <p style="font-weight: 500; font-size: 16px; margin-bottom: 8px; white-space: pre-wrap">{{ data.question }}</p>
 
     <div style="display: flex; gap: 24px; align-items: flex-start">
       <n-space vertical :size="8" style="flex: 1">
