@@ -106,9 +106,7 @@ export function generateFlowchartFromPythonCode(python: string) {
 }
 
 export function getProblem(id: string | number) {
-  // 还用老写法：返回值要的是 utils/types 里收窄过的 AdminProblem（languages 是 LANGUAGE[]），
-  // call 给的是契约原样的（string[]），出题页拿去就对不上类型。键见契约 'GET /admin/problems/:id'
-  return api.get<AdminProblem>(`admin/problems/${id}`)
+  return call('GET /admin/problems/:id', { path: { id } })
 }
 
 // 标签管理

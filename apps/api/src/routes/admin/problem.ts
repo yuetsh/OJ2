@@ -14,7 +14,10 @@ import {
   makeProblemPublicRequestSchema,
   sqlPreviewRequestSchema,
   updateProblemRequestSchema,
+  parseLanguage,
   type AdminProblem,
+  type AdminProblemAnswer,
+  type ProblemLanguage,
   type AdminProblemListItem,
   type AstRules,
   type ProblemChallenges,
@@ -95,6 +98,29 @@ async function setTags(tx: DbOrTx, problemId: number, names: string[]) {
   }
 }
 
+/**
+ * 出题页读回来的模板 / 参考答案，语言名收窄成认得的那几种（契约 adminProblemSchema）。
+ * 不认得的丢掉、不抛错 —— 库里一个都没有（2026-11-17 快照：130 个模板键、609 条答案全认得），
+ * 入参没收紧，万一以后写进来一个：出题页看不见它、老师再保存一次它就没了，但不会让整页 500
+ */
+function languageTemplates(value: Record<string, string>) {
+  const templates: Partial<Record<ProblemLanguage, string>> = {}
+  for (const [key, code] of Object.entries(value)) {
+    const language = parseLanguage(key)
+    if (language) templates[language] = code
+  }
+  return templates
+}
+
+function languageAnswers(value: unknown): AdminProblemAnswer[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((item) => {
+    const answer = asRecord(item)
+    const language = parseLanguage(answer.language)
+    return language && typeof answer.code === 'string' ? [{ language, code: answer.code }] : []
+  })
+}
+
 async function serialize(row: ProblemRow) {
   const [[creator], tags] = await Promise.all([
     db
@@ -121,7 +147,7 @@ async function serialize(row: ProblemRow) {
     testCaseScore: Array.isArray(row.testCaseScore) ? row.testCaseScore : [],
     hint: row.hint,
     languages: row.languages,
-    template: row.template,
+    template: languageTemplates(row.template),
     createTime: row.createTime,
     lastUpdateTime: row.lastUpdateTime,
     timeLimit: row.timeLimit,
@@ -143,7 +169,7 @@ async function serialize(row: ProblemRow) {
     flowchartHint: row.flowchartHint,
     astRules: row.astRules,
     challenges: row.challenges,
-    answers: Array.isArray(row.answers) ? row.answers : [],
+    answers: languageAnswers(row.answers),
     prompt: row.prompt,
     sqlConfig: row.sqlConfig,
     sqlDisplay: row.sqlDisplay,

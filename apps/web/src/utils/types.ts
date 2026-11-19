@@ -9,7 +9,6 @@ import type {
   UserProfile,
   ProblemDifficulty,
   JudgeStatus,
-  AstRules,
   ChallengeInput,
   CreateAnnouncementRequest,
   ProblemLanguage,
@@ -108,13 +107,8 @@ export type { AstRule, AstRules, AstRuleEngine } from '@oj2/contract'
 export type { ProblemDetail, ProblemListItem, AdminProblemListItem, AdminProblemList } from '@oj2/contract'
 
 /** 后台题目详情：比 oj 侧多 answers / testCase* / astRules */
-export type AdminProblem = Omit<ContractAdminProblem, 'languages' | 'template' | 'answers' | 'astRules'> & {
-  languages: LANGUAGE[]
-  template: { [key in LANGUAGE]?: string }
-  // 契约里 answers[].language 是 string，这里收窄成 LANGUAGE
-  answers: { language: LANGUAGE; code: string }[]
-  astRules?: AstRules | null
-}
+// languages / template / answers 的语言名契约里已经收窄（后端序列化时按语言过滤），不用再在这里改写
+export type AdminProblem = ContractAdminProblem
 
 type ExcludeKeys = 'id' | 'createdBy' | 'createTime' | 'lastUpdateTime' | 'statisticInfo' | 'acceptedNumber' | 'submissionNumber' | 'isPublic' | 'contestId'
 

@@ -104,10 +104,10 @@ dev 下由 `vite.config.ts` 的 proxy 转给后端。
 返回值、路径参数、请求体都跟着契约里的键走；不回 JSON 的（图片、下载）用 `endpointUrl` 拼地址。
 键和约定见契约 `endpoints.ts`。
 
-还剩三处故意留着 `api.get<T>()`，都是因为前端对契约类型做过收窄、`call` 拿到的是没收窄的、
-又不想 `as` 硬压：学生和后台的练习列表（`Exercise` 按题型收窄 `data`）、后台题目详情
-（`AdminProblem` 的 `languages` 收窄成 `LANGUAGE[]`）。要去掉它们得先在契约里收紧对应字段
-（照「什么该收紧」那节先拿全量数据核）。需要 `keepalive` 的（自学进度上报）走 `authFetch`。
+还剩两处故意留着 `api.get<T>()`：学生和后台的练习列表。前端的 `Exercise` 按题型收窄了 `data`，
+契约里是 JSONB 原文（`Record<string, unknown>`），`call` 拿到的对不上、又不想 `as` 硬压；而
+`exercise.data` 正是「什么该收紧」那节说的不在读出侧收的那种，所以就这么留着。
+需要 `keepalive` 的（自学进度上报）走 `authFetch`。
 
 登录态是 `Authorization: Bearer` 的 access token（15 分钟）+ refresh token，都在
 localStorage，换 token 的逻辑全在 `utils/auth.ts`。**所有请求都从 `authFetch` 出门**

@@ -1063,6 +1063,12 @@ export const problemTestCaseScoreSchema = z.object({
 })
 
 /** 后台题目详情：包含 oj 侧永不下发的 answers / testCase* / astRules */
+/**
+ * 出题页读回来的参考答案，语言收窄成认得的那几种（库里 609 条全是，2026-11-17 快照核过）。
+ * 入参那份 problemAnswerSchema 不跟着收：收了就是「交了不认得的语言」从放行变成 400，是行为变化
+ */
+export const adminProblemAnswerSchema = problemAnswerSchema.extend({ language: problemLanguageSchema })
+
 export const adminProblemSchema = z.object({
   id: z.number().int(),
   _id: z.string(),
@@ -1074,8 +1080,8 @@ export const adminProblemSchema = z.object({
   testCaseId: z.string(),
   testCaseScore: z.array(problemTestCaseScoreSchema),
   hint: z.string().nullable(),
-  languages: z.array(z.string()),
-  template: z.record(z.string(), z.string()),
+  languages: z.array(problemLanguageSchema),
+  template: z.partialRecord(problemLanguageSchema, z.string()),
   createTime: z.string(),
   /**
    * `problem.last_update_time` 是全库唯一可空的那一列（961 道题里 470 道是 NULL：
@@ -1103,7 +1109,7 @@ export const adminProblemSchema = z.object({
   flowchartHint: z.string().nullable(),
   astRules: astRulesSchema.nullable(),
   challenges: problemChallengesSchema.nullable(),
-  answers: z.array(problemAnswerSchema),
+  answers: z.array(adminProblemAnswerSchema),
   prompt: z.string().nullable(),
   sqlConfig: sqlConfigSchema.nullable(),
   sqlDisplay: sqlDisplaySchema.nullable(),
@@ -1394,6 +1400,7 @@ export type AdminAchievement = z.infer<typeof adminAchievementSchema>
 export type AchievementMetric = z.infer<typeof achievementMetricSchema>
 
 export type AdminProblem = z.infer<typeof adminProblemSchema>
+export type AdminProblemAnswer = z.infer<typeof adminProblemAnswerSchema>
 export type AdminProblemListItem = z.infer<typeof adminProblemListItemSchema>
 export type AdminProblemList = z.infer<typeof adminProblemListSchema>
 export type CreateProblemRequest = z.input<typeof createProblemRequestSchema>
