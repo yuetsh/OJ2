@@ -375,3 +375,26 @@ export type ModelTrainingReview = z.infer<typeof modelTrainingReviewSchema>
 export type ModelTrainingDetail = z.infer<typeof modelTrainingDetailSchema>
 export type SaveModelTrainingEditsRequest = z.infer<typeof saveModelTrainingEditsRequestSchema>
 export type ModelTrainingProgress = z.infer<typeof modelTrainingProgressSchema>
+
+export interface ModelTrainingEndpoints {
+  'GET /model-trainings': { response: ModelTrainingListItem[] }
+  'GET /model-trainings/:id': { response: ModelTrainingDetail }
+  /** 存改动（改一处存一次，不训练） */
+  'PUT /model-trainings/:id/work': { body: SaveModelTrainingEditsRequest; response: null }
+  /** 训练一次，回整节的样子；和上次训练时一处没改就不再记一次 */
+  'POST /model-trainings/:id/train': { body: SaveModelTrainingEditsRequest; response: ModelTrainingDetail }
+  /** 老师试做完重来；学生不能 */
+  'POST /model-trainings/:id/reset': { response: null }
+  /** 老师：一个班的情况。不给 className：先看训练过的班里人最多的，没人训练过就猜正在上课的班 */
+  'GET /model-trainings/:id/progress': { query: { className?: string | null }; response: ModelTrainingProgress }
+
+  'GET /admin/model-trainings': { response: AdminModelTrainingListItem[] }
+  /** 新建只要一个标题 */
+  'POST /admin/model-trainings': { body: CreateModelTrainingRequest; response: AdminModelTraining }
+  /** 拖动排序 */
+  'PUT /admin/model-training-order': { body: ReorderModelTrainingsRequest; response: null }
+  'GET /admin/model-trainings/:id': { response: AdminModelTraining }
+  /** 整节一起存：条目带 id 的改、不带的建、没出现的删 */
+  'PUT /admin/model-trainings/:id': { body: SaveModelTrainingRequest; response: AdminModelTraining }
+  'DELETE /admin/model-trainings/:id': { response: null }
+}

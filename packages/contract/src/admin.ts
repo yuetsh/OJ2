@@ -246,6 +246,17 @@ export const toggleAiReportPinResponseSchema = z.object({
   isPinned: z.boolean(),
 })
 
+export interface AdminAiEndpoints {
+  /** pinnedOnly: 'true' 时是每个学生钉住的那份，不分页（形状照样是分页的） */
+  'GET /admin/ai/reports': {
+    query: { offset?: number; limit?: number; username?: string; pinnedOnly?: 'true' }
+    response: AdminAiReportList
+  }
+  'GET /admin/ai/reports/:id': { response: AdminAiReport }
+  /** 切换：已钉则取消，未钉则先清掉这个学生别的钉 */
+  'POST /admin/ai/reports/:id/pin': { response: ToggleAiReportPinResponse }
+}
+
 // ---------------------------------------------------------------- 成就
 
 // rarity 复用 achievement.ts 里已有的定义，不重复声明 —— 两份枚举迟早会长歪
@@ -544,6 +555,18 @@ export const updateAcmHelperRequestSchema = z.object({
   problemId: z.string().min(1),
   checked: z.boolean(),
 })
+
+export interface AdminContestEndpoints {
+  /** 非超管只看得到自己建的 */
+  'GET /admin/contests': { query: { offset?: number; limit?: number; keyword?: string }; response: AdminContestList }
+  'GET /admin/contests/:id': { response: AdminContest }
+  'POST /admin/contests': { body: CreateContestRequest; response: AdminContest }
+  'PUT /admin/contests/:id': { body: UpdateContestRequest; response: AdminContest }
+  /** 带着整套题复制一场，10 分钟后开始、不可见、不带密码 */
+  'POST /admin/contests/:id/clone': { response: AdminContest }
+  /** 赛后核查「看过了」的标记 */
+  'PUT /admin/contests/:id/acm-helper': { body: UpdateAcmHelperRequest; response: null }
+}
 
 // ---------------------------------------------------------------- 专题管理
 

@@ -18,12 +18,14 @@ import { Hono } from 'hono'
 
 import { requireTeacher, type AppEnv } from '../../auth/middleware'
 import { db, schema } from '../../db'
-import { failure, parseBody, success } from '../../http'
+import { endpoints } from '../../endpoint'
+import { failure, parseBody } from '../../http'
 import { modelTrainingSaveError, selectItems } from '../../services/model-training'
 import { queryInteger } from '../helpers'
 import { sampleUser } from '../../services/users'
 
 export const adminModelTrainingRoutes = new Hono<AppEnv>()
+const route = endpoints(adminModelTrainingRoutes, '/admin')
 
 async function serialize(id: number): Promise<AdminModelTraining | null> {
   const [row] = await db
@@ -56,7 +58,7 @@ function countColumn(split: string) {
   )
 }
 
-adminModelTrainingRoutes.get('/model-trainings', requireTeacher, async (c) => {
+route('GET /admin/model-trainings', requireTeacher, async (c, ok) => {
   const [rows, studentRows] = await Promise.all([
     db
       .select({
@@ -80,8 +82,7 @@ adminModelTrainingRoutes.get('/model-trainings', requireTeacher, async (c) => {
       .groupBy(schema.modelTrainingRun.modelTrainingId),
   ])
   const students = new Map(studentRows.map((r) => [r.id, r.students]))
-  return success(
-    c,
+  return ok(
     rows.map(
       (r) =>
         ({
@@ -99,7 +100,7 @@ adminModelTrainingRoutes.get('/model-trainings', requireTeacher, async (c) => {
   )
 })
 
-adminModelTrainingRoutes.post('/model-trainings', requireTeacher, async (c) => {
+route('POST /admin/model-trainings', requireTeacher, async (c, ok) => {
   const parsed = await parseBody(c, createModelTrainingRequestSchema)
   if (!parsed.success) return parsed.response
   const now = new Date().toISOString()
@@ -113,11 +114,11 @@ adminModelTrainingRoutes.post('/model-trainings', requireTeacher, async (c) => {
       updatedAt: now,
     })
     .returning({ id: schema.modelTraining.id })
-  return success(c, (await serialize(created!.id))!, 201)
+  return ok((await serialize(created!.id))!, 201)
 })
 
 /** 拖动排序。路径不叫 /model-trainings/order：会和下面的 /model-trainings/:id 撞 */
-adminModelTrainingRoutes.put('/model-training-order', requireTeacher, async (c) => {
+route('PUT /admin/model-training-order', requireTeacher, async (c, ok) => {
   const parsed = await parseBody(c, reorderModelTrainingsRequestSchema)
   if (!parsed.success) return parsed.response
   await db.transaction(async (tx) => {
@@ -129,20 +130,20 @@ adminModelTrainingRoutes.put('/model-training-order', requireTeacher, async (c) 
         .where(eq(schema.modelTraining.id, id))
     }
   })
-  return success(c, null)
+  return ok(null)
 })
 
-adminModelTrainingRoutes.get('/model-trainings/:id', requireTeacher, async (c) => {
+route('GET /admin/model-trainings/:id', requireTeacher, async (c, ok) => {
   const lesson = await serialize(queryInteger(c.req.param('id'), 0, { min: 1 }))
   if (!lesson) return failure(c, 404, 'model-training-not-found', '这一节不存在')
-  return success(c, lesson)
+  return ok(lesson)
 })
 
 /**
  * 整节一起存。条目按数组顺序排：带 id 的改（只改真变了的）、不带的建、原来有而这次没出现的删掉。
  * 学生的改动按条目 id 记，删掉的条目在他们那边自然不算了（见 services 的 cleanEdits）。
  */
-adminModelTrainingRoutes.put('/model-trainings/:id', requireTeacher, async (c) => {
+route('PUT /admin/model-trainings/:id', requireTeacher, async (c, ok) => {
   const id = queryInteger(c.req.param('id'), 0, { min: 1 })
   const parsed = await parseBody(c, saveModelTrainingRequestSchema)
   if (!parsed.success) return parsed.response
@@ -195,15 +196,15 @@ adminModelTrainingRoutes.put('/model-trainings/:id', requireTeacher, async (c) =
     }
     for (let i = 0; i < inserts.length; i += 500) await tx.insert(schema.modelTrainingItem).values(inserts.slice(i, i + 500))
   })
-  return success(c, (await serialize(id))!)
+  return ok((await serialize(id))!)
 })
 
-adminModelTrainingRoutes.delete('/model-trainings/:id', requireTeacher, async (c) => {
+route('DELETE /admin/model-trainings/:id', requireTeacher, async (c, ok) => {
   // 条目、学生的改动和训练记录都随这一节一起没（model_training_id 全是 CASCADE）
   const deleted = await db
     .delete(schema.modelTraining)
     .where(eq(schema.modelTraining.id, queryInteger(c.req.param('id'), 0, { min: 1 })))
     .returning({ id: schema.modelTraining.id })
   if (!deleted.length) return failure(c, 404, 'model-training-not-found', '这一节不存在')
-  return success(c, null)
+  return ok(null)
 })

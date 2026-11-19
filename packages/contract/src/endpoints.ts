@@ -24,6 +24,8 @@ import type {
   AdminAnnouncementEndpoints,
   AdminConfEndpoints,
   AdminTagEndpoints,
+  AdminAiEndpoints,
+  AdminContestEndpoints,
 } from './admin'
 import type { ContentEndpoints } from './content'
 import type { HomeEndpoints } from './home'
@@ -36,6 +38,10 @@ import type { AuthEndpoints } from './auth'
 import type { AdminMascotEndpoints, MascotEndpoints } from './mascot'
 import type { RankingEndpoints } from './ranking'
 import type { SiteEndpoints } from './site'
+import type { AiEndpoints } from './ai'
+import type { ContestEndpoints } from './contest'
+import type { DataAnalysisEndpoints } from './data-analysis'
+import type { ModelTrainingEndpoints } from './model-training'
 
 /**
  * 回的不是 JSON 信封（图片、文件下载、流）。后端 handler 自己 `new Response`，
@@ -66,7 +72,13 @@ export type Endpoints = LabelingEndpoints &
   MascotEndpoints &
   AdminMascotEndpoints &
   AdminAnalyticsEndpoints &
-  AdminTagEndpoints
+  AdminTagEndpoints &
+  ContestEndpoints &
+  AdminContestEndpoints &
+  AiEndpoints &
+  AdminAiEndpoints &
+  DataAnalysisEndpoints &
+  ModelTrainingEndpoints
 
 export type EndpointKey = keyof Endpoints
 export type EndpointMethod = 'GET' | 'POST' | 'PUT' | 'DELETE'

@@ -1,36 +1,11 @@
-import type {
-  DataAnalysisAssetPreview,
-  DataAnalysisDetail,
-  DataAnalysisListItem,
-  DataAnalysisProgress,
-  DataAnalysisRunResult,
-  DataAnalysisStudentWork,
-  DataAnalysisStepRunResponse,
-  RunDataAnalysisStepRequest,
-  SaveDataAnalysisCodeRequest,
-  SubmitDataAnalysisOpenRequest,
-  ChallengeList,
-  ContestPasswordRequest,
-  CreateFlowchartRequest,
-  CreateSubmissionRequest,
-  FormatCodeRequest,
-} from '@oj2/contract'
+import type { ChallengeList, CreateFlowchartRequest, CreateSubmissionRequest, FormatCodeRequest } from '@oj2/contract'
 import {
-  type AiAnalysisRecord,
   type LearningPeriod,
-  type LearningReport,
-  type AiHintFeedbackRequest,
-  type Contest,
-  type ContestAccess,
-  type ContestList,
-  type ContestClassView,
-  type ContestScoreboard,
   type FormatCodeResponse,
   type ClassPkPeriod,
   type RankPeriod,
   type RankScope,
   type CreateSubmissionResponse,
-  type ProblemListItem,
   type SimilarProblem,
   type ProblemStats,
   type ProblemProgress,
@@ -74,10 +49,10 @@ export function getRandomProblem(params: { tag: string; type: string; language: 
 }
 
 export async function getProblem(problemID: string, contestID: string) {
-  const endpoint = contestID
-    ? `contests/${encodeURIComponent(contestID)}/problems/${encodeURIComponent(problemID)}`
-    : `problems/${encodeURIComponent(problemID)}`
-  const [{ problemDetailSchema }, response] = await Promise.all([loadDetailSchemas(), api.get<unknown>(endpoint)])
+  const request = contestID
+    ? call('GET /contests/:id/problems/:displayId', { path: { id: contestID, displayId: problemID } })
+    : api.get<unknown>(`problems/${encodeURIComponent(problemID)}`)
+  const [{ problemDetailSchema }, response] = await Promise.all([loadDetailSchemas(), request])
   // 形状即契约 —— 之前这里手抄了一份 camel→snake 的键名映射，抄漏一个字段就是
   // 静默 undefined。走 `contract()` 而不是裸 `parse()`：原来是
   // `problemDetailSchema.parse(v) as ProblemDetail`，`as` 把校验结果又断言回去、
@@ -281,37 +256,33 @@ export function getContestList(query: {
   /** 只看我交过题的 */
   joined?: boolean
 }) {
-  return api.get<ContestList>('contests', {
-    params: { ...query, joined: query.joined ? '1' : undefined },
-  })
+  return call('GET /contests', { query: { ...query, joined: query.joined ? '1' : undefined } })
 }
 
 export function getContest(id: string) {
-  return api.get<Contest>(`contests/${encodeURIComponent(id)}`)
+  return call('GET /contests/:id', { path: { id } })
 }
 
 export function getContestAccess(id: string) {
-  return api.get<ContestAccess>(`contests/${encodeURIComponent(id)}/access`)
+  return call('GET /contests/:id/access', { path: { id } })
 }
 
 // 注意和 GET /access 不一样：这个返回裸 true，密码错是 403 走 catch
 export function checkContestPassword(contestID: string, password: string) {
-  return api.post<boolean>(`contests/${encodeURIComponent(contestID)}/access`, {
-    password,
-  } satisfies ContestPasswordRequest)
+  return call('POST /contests/:id/access', { path: { id: contestID }, body: { password } })
 }
 
 export async function getContestProblems(contestID: string) {
-  const res = await api.get<ProblemListItem[]>(`contests/${encodeURIComponent(contestID)}/problems`)
+  const res = await call('GET /contests/:id/problems', { path: { id: contestID } })
   return res.map(toProblemRow)
 }
 
 export function getContestScoreboard(contestID: string) {
-  return api.get<ContestScoreboard>(`contests/${encodeURIComponent(contestID)}/scoreboard`)
+  return call('GET /contests/:id/scoreboard', { path: { id: contestID } })
 }
 
 export function getContestClassView(contestID: string) {
-  return api.get<ContestClassView>(`contests/${encodeURIComponent(contestID)}/class-view`)
+  return call('GET /contests/:id/class-view', { path: { id: contestID } })
 }
 
 export function uploadAvatar(file: File) {
@@ -370,23 +341,17 @@ export function getTutorials(type: 'python' | 'c') {
 
 /** 智能分析整页的数据。username 只有老师传才生效，学生传了也只会拿到自己 */
 export function getLearningReport(period: LearningPeriod, username?: string) {
-  return api.get<LearningReport>('ai/report', {
-    params: { period, username: username || undefined },
-  })
+  return call('GET /ai/report', { query: { period, username: username || undefined } })
 }
 
 /** 这个时间段上次生成的 AI 小结（老师钉住的优先），没有为 null */
 export function getLatestAnalysis(period: LearningPeriod, username?: string) {
-  return api.get<AiAnalysisRecord | null>('ai/analysis/latest', {
-    params: { period, username: username || undefined },
-  })
+  return call('GET /ai/analysis/latest', { query: { period, username: username || undefined } })
 }
 
 /** 学生评价一条 AI 提示。id 来自 /ai/hint 流的 done 事件，可以改票 */
 export function submitHintFeedback(hintId: number, helpful: boolean) {
-  return api.post<null>(`ai/hint/${hintId}/feedback`, {
-    helpful,
-  } satisfies AiHintFeedbackRequest)
+  return call('POST /ai/hint/:id/feedback', { path: { id: hintId }, body: { helpful } })
 }
 
 // ==================== 相似题目推荐 ====================
@@ -539,47 +504,43 @@ export function reportLearnProgress(tutorialId: number, payload: { seconds: numb
 // ---------- 数据分析（dataAnalysis） ----------
 
 export function getDataAnalyses() {
-  return api.get<DataAnalysisListItem[]>('data-analyses')
+  return call('GET /data-analyses')
 }
 
 export function getDataAnalysis(id: number) {
-  return api.get<DataAnalysisDetail>(`data-analyses/${id}`)
+  return call('GET /data-analyses/:id', { path: { id } })
 }
 
 export function saveDataAnalysisCode(dataAnalysisId: number, stepId: number, code: string) {
-  return api.put<null>(`data-analyses/${dataAnalysisId}/steps/${stepId}/code`, { code } satisfies SaveDataAnalysisCodeRequest)
+  return call('PUT /data-analyses/:id/steps/:stepId/code', { path: { id: dataAnalysisId, stepId }, body: { code } })
 }
 
 export function runDataAnalysisStep(dataAnalysisId: number, stepId: number, codes: string[], stepIds: number[]) {
-  return api.post<DataAnalysisStepRunResponse>(`data-analyses/${dataAnalysisId}/steps/${stepId}/run`, { codes, stepIds } satisfies RunDataAnalysisStepRequest)
+  return call('POST /data-analyses/:id/steps/:stepId/run', { path: { id: dataAnalysisId, stepId }, body: { codes, stepIds } })
 }
 
 export function submitDataAnalysisOpen(dataAnalysisId: number, stepId: number, codes: string[], stepIds: number[], text: string) {
-  return api.post<{ submittedAt: string }>(`data-analyses/${dataAnalysisId}/steps/${stepId}/submit`, {
-    codes,
-    stepIds,
-    text,
-  } satisfies SubmitDataAnalysisOpenRequest)
+  return call('POST /data-analyses/:id/steps/:stepId/submit', { path: { id: dataAnalysisId, stepId }, body: { codes, stepIds, text } })
 }
 
 export function getDataAnalysisAssetPreviewForStudent(dataAnalysisId: number, assetId: number) {
-  return api.get<DataAnalysisAssetPreview>(`data-analyses/${dataAnalysisId}/assets/${assetId}/preview`)
+  return call('GET /data-analyses/:id/assets/:assetId/preview', { path: { id: dataAnalysisId, assetId } })
 }
 
 export function studentDataAnalysisAssetUrl(dataAnalysisId: number, assetId: number) {
-  return `/api/data-analyses/${dataAnalysisId}/assets/${assetId}/file`
+  return endpointUrl('GET /data-analyses/:id/assets/:assetId/file', { path: { id: dataAnalysisId, assetId } })
 }
 
 export function getDataAnalysisProgress(dataAnalysisId: number, className?: string | null) {
-  return api.get<DataAnalysisProgress>(`data-analyses/${dataAnalysisId}/progress`, { params: { className: className ?? '' } })
+  return call('GET /data-analyses/:id/progress', { path: { id: dataAnalysisId }, query: { className } })
 }
 
 export function getDataAnalysisStudentWork(dataAnalysisId: number, userId: number) {
-  return api.get<DataAnalysisStudentWork>(`data-analyses/${dataAnalysisId}/progress/${userId}`)
+  return call('GET /data-analyses/:id/progress/:userId', { path: { id: dataAnalysisId, userId } })
 }
 
 export function runDataAnalysisStudentStep(dataAnalysisId: number, userId: number, stepId: number) {
-  return api.post<DataAnalysisRunResult>(`data-analyses/${dataAnalysisId}/progress/${userId}/steps/${stepId}/run`)
+  return call('POST /data-analyses/:id/progress/:userId/steps/:stepId/run', { path: { id: dataAnalysisId, userId, stepId } })
 }
 
 // ---------- 数据标注（labeling） ----------
@@ -612,28 +573,28 @@ export function getLabelingProgress(id: number, className?: string | null) {
 
 // ---------- 训练模型（model-training） ----------
 
-import type { ModelTrainingDetail, ModelTrainingEdits, ModelTrainingListItem, ModelTrainingProgress, SaveModelTrainingEditsRequest } from '@oj2/contract'
+import type { ModelTrainingEdits } from '@oj2/contract'
 
 export function getModelTrainings() {
-  return api.get<ModelTrainingListItem[]>('model-trainings')
+  return call('GET /model-trainings')
 }
 
 export function getModelTraining(id: number) {
-  return api.get<ModelTrainingDetail>(`model-trainings/${id}`)
+  return call('GET /model-trainings/:id', { path: { id } })
 }
 
 export function saveModelTrainingWork(id: number, edits: ModelTrainingEdits) {
-  return api.put<null>(`model-trainings/${id}/work`, { edits } satisfies SaveModelTrainingEditsRequest)
+  return call('PUT /model-trainings/:id/work', { path: { id }, body: { edits } })
 }
 
 export function trainModelTraining(id: number, edits: ModelTrainingEdits) {
-  return api.post<ModelTrainingDetail>(`model-trainings/${id}/train`, { edits } satisfies SaveModelTrainingEditsRequest)
+  return call('POST /model-trainings/:id/train', { path: { id }, body: { edits } })
 }
 
 export function resetModelTraining(id: number) {
-  return api.post<null>(`model-trainings/${id}/reset`)
+  return call('POST /model-trainings/:id/reset', { path: { id } })
 }
 
 export function getModelTrainingProgress(id: number, className?: string | null) {
-  return api.get<ModelTrainingProgress>(`model-trainings/${id}/progress`, { params: { className: className ?? '' } })
+  return call('GET /model-trainings/:id/progress', { path: { id }, query: { className } })
 }

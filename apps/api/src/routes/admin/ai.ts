@@ -1,14 +1,16 @@
-import type { AdminAiReport, AdminAiReportList, AdminAiReportListItem, ToggleAiReportPinResponse } from '@oj2/contract'
+import type { AdminAiReportListItem } from '@oj2/contract'
 import { and, count, desc, eq } from 'drizzle-orm'
 import { Hono } from 'hono'
 
 import { requireTeacher, type AppEnv } from '../../auth/middleware'
 import { db, schema } from '../../db'
-import { failure, success } from '../../http'
+import { endpoints } from '../../endpoint'
+import { failure } from '../../http'
 import { usernameCondition } from '../../services/username-search'
 import { queryInteger } from '../helpers'
 
 export const adminAiRoutes = new Hono<AppEnv>()
+const route = endpoints(adminAiRoutes, '/admin')
 
 /** 对齐旧 AIAnalysisListSerializer.get_analysis_excerpt：压掉空白后截 120 字，超出加省略号 */
 function excerpt(analysis: string | null) {
@@ -37,7 +39,7 @@ const listColumns = {
   isPinned: schema.aiAnalysis.isPinned,
 }
 
-adminAiRoutes.get('/ai/reports', requireTeacher, async (c) => {
+route('GET /admin/ai/reports', requireTeacher, async (c, ok) => {
   const username = c.req.query('username')?.trim()
   const where = username ? await usernameCondition(username) : undefined
 
@@ -53,10 +55,10 @@ adminAiRoutes.get('/ai/reports', requireTeacher, async (c) => {
       .innerJoin(schema.user, eq(schema.aiAnalysis.userId, schema.user.id))
       .where(and(eq(schema.aiAnalysis.isPinned, true), where))
       .orderBy(desc(schema.aiAnalysis.createTime))
-    return success(c, {
+    return ok({
       results: rows.map(listItem),
       total: rows.length,
-    } satisfies AdminAiReportList)
+    })
   }
 
   const limit = queryInteger(c.req.query('limit'), 10, { min: 1, max: 250 })
@@ -72,13 +74,13 @@ adminAiRoutes.get('/ai/reports', requireTeacher, async (c) => {
       .limit(limit)
       .offset(offset),
   ])
-  return success(c, {
+  return ok({
     results: rows.map(listItem),
     total: totalRows[0]?.value ?? 0,
-  } satisfies AdminAiReportList)
+  })
 })
 
-adminAiRoutes.get('/ai/reports/:id', requireTeacher, async (c) => {
+route('GET /admin/ai/reports/:id', requireTeacher, async (c, ok) => {
   const [row] = await db
     .select({
       id: schema.aiAnalysis.id,
@@ -93,10 +95,10 @@ adminAiRoutes.get('/ai/reports/:id', requireTeacher, async (c) => {
     .limit(1)
   if (!row) return failure(c, 404, 'report-not-found', 'AIAnalysis not found')
   // data / systemPrompt / userPrompt 一律不下发：里面是喂给模型的原始学情数据与提示词
-  return success(c, row satisfies AdminAiReport)
+  return ok(row)
 })
 
-adminAiRoutes.post('/ai/reports/:id/pin', requireTeacher, async (c) => {
+route('POST /admin/ai/reports/:id/pin', requireTeacher, async (c, ok) => {
   const id = queryInteger(c.req.param('id'), 0, { min: 1 })
   const [report] = await db
     .select({
@@ -120,5 +122,5 @@ adminAiRoutes.post('/ai/reports/:id/pin', requireTeacher, async (c) => {
     }
     await tx.update(schema.aiAnalysis).set({ isPinned: next }).where(eq(schema.aiAnalysis.id, id))
   })
-  return success(c, { isPinned: next } satisfies ToggleAiReportPinResponse)
+  return ok({ isPinned: next })
 })

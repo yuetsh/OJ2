@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import { sampleUserSchema } from './common'
+import type { RawResponse } from './endpoints'
 
 /**
  * 「数据分析」（代码里叫 dataAnalysis）：教 pandas / matplotlib 的新板块，设计见
@@ -226,6 +227,9 @@ export const submitDataAnalysisOpenRequestSchema = z.object({
   text: z.string().trim().min(1).max(500),
 })
 
+/** 开放步骤交上去的回应：交的那一刻 */
+export const submitDataAnalysisOpenResponseSchema = z.object({ submittedAt: z.string() })
+
 /** 学生运行一步的回应：运行结果 + 这次做对了的话老师的写法 */
 export const dataAnalysisStepRunResponseSchema = dataAnalysisRunResultSchema.extend({
   passed: z.boolean(),
@@ -282,6 +286,7 @@ export type DataAnalysisDetail = z.infer<typeof dataAnalysisDetailSchema>
 export type SaveDataAnalysisCodeRequest = z.infer<typeof saveDataAnalysisCodeRequestSchema>
 export type RunDataAnalysisStepRequest = z.infer<typeof runDataAnalysisStepRequestSchema>
 export type SubmitDataAnalysisOpenRequest = z.infer<typeof submitDataAnalysisOpenRequestSchema>
+export type SubmitDataAnalysisOpenResponse = z.infer<typeof submitDataAnalysisOpenResponseSchema>
 
 export type DataAnalysisFigureCheck = z.infer<typeof dataAnalysisFigureCheckSchema>
 export type DataAnalysisStepInput = z.infer<typeof dataAnalysisStepInputSchema>
@@ -299,3 +304,40 @@ export type DataAnalysisRunError = z.infer<typeof dataAnalysisRunErrorSchema>
 export type DataAnalysisCheckResult = z.infer<typeof dataAnalysisCheckResultSchema>
 export type DataAnalysisRunResult = z.infer<typeof dataAnalysisRunResultSchema>
 export type DataAnalysisAssetPreview = z.infer<typeof dataAnalysisAssetPreviewSchema>
+
+export interface DataAnalysisEndpoints {
+  'GET /data-analyses': { response: DataAnalysisListItem[] }
+  'GET /data-analyses/:id': { response: DataAnalysisDetail }
+  /** 自动保存一步的代码（只改代码，不碰对错） */
+  'PUT /data-analyses/:id/steps/:stepId/code': { body: SaveDataAnalysisCodeRequest; response: null }
+  'POST /data-analyses/:id/steps/:stepId/run': { body: RunDataAnalysisStepRequest; response: DataAnalysisStepRunResponse }
+  /** 交开放步骤：一句话 + 交的那一刻的代码 */
+  'POST /data-analyses/:id/steps/:stepId/submit': { body: SubmitDataAnalysisOpenRequest; response: SubmitDataAnalysisOpenResponse }
+  'GET /data-analyses/:id/assets/:assetId/preview': { response: DataAnalysisAssetPreview }
+  /** 下载素材原文件（endpointUrl 拼地址），不走 call */
+  'GET /data-analyses/:id/assets/:assetId/file': { response: RawResponse }
+  /** 老师：一个班的进度。不给 className：先看做过这一节的班里人最多的，没人做过就猜正在上课的班 */
+  'GET /data-analyses/:id/progress': { query: { className?: string | null }; response: DataAnalysisProgress }
+  /** 老师：一个学生每一步存着的代码 */
+  'GET /data-analyses/:id/progress/:userId': { response: DataAnalysisStudentWork }
+  /** 老师：拿学生存着的代码现跑一步，结果不存 */
+  'POST /data-analyses/:id/progress/:userId/steps/:stepId/run': { response: DataAnalysisRunResult }
+
+  'GET /admin/data-analyses': { response: AdminDataAnalysisListItem[] }
+  /** 新建只要一个标题 */
+  'POST /admin/data-analyses': { body: CreateDataAnalysisRequest; response: AdminDataAnalysis }
+  /** 拖动排序 */
+  'PUT /admin/data-analysis-order': { body: ReorderDataAnalysesRequest; response: null }
+  'GET /admin/data-analyses/:id': { response: AdminDataAnalysis }
+  /** 整节一起存：步骤带 id 的改、不带的建、没出现的删 */
+  'PUT /admin/data-analyses/:id': { body: SaveDataAnalysisRequest; response: AdminDataAnalysis }
+  'DELETE /admin/data-analyses/:id': { response: null }
+  /** multipart，字段名 file；同名的覆盖 */
+  'POST /admin/data-analyses/:id/assets': { body: FormData; response: DataAnalysisAsset }
+  'DELETE /admin/data-analyses/:id/assets/:assetId': { response: null }
+  'GET /admin/data-analyses/:id/assets/:assetId/preview': { response: DataAnalysisAssetPreview }
+  /** 下载素材原文件（endpointUrl 拼地址），不走 call */
+  'GET /admin/data-analyses/:id/assets/:assetId/file': { response: RawResponse }
+  /** 出题页「试跑这一步」：用编辑器里还没存的答案从第 1 步跑到这一步 */
+  'POST /admin/data-analyses/:id/trial': { body: DataAnalysisTrialRequest; response: DataAnalysisRunResult }
+}

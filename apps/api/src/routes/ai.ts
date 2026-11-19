@@ -8,7 +8,6 @@ import {
   HINT_MIN_FAILURES,
   LEARNING_PERIOD_LABELS,
   learningPeriodSchema,
-  type AiAnalysisRecord,
   type AiHintDone,
   type HintDiagnosis,
   type LearningItem,
@@ -20,8 +19,9 @@ import { Hono, type Context } from 'hono'
 import { requireAuth, type AppEnv } from '../auth/middleware'
 import { config } from '../config'
 import { db, schema } from '../db'
+import { endpoints } from '../endpoint'
 import { JudgeStatus, judgeStatusName } from '../judge/status'
-import { failure, parseBody, readJson, success } from '../http'
+import { failure, parseBody, readJson } from '../http'
 import { streamChat, streamWhole } from '../services/ai'
 import { generateFilteredHint } from '../services/hint-filter'
 import { buildReport } from '../services/learning-stats'
@@ -35,6 +35,7 @@ import { asRecord } from '../util'
 import { queryInteger } from './helpers'
 
 export const aiRoutes = new Hono<AppEnv>()
+const route = endpoints(aiRoutes)
 
 /**
  * 每次 AI 调用都过一遍令牌桶，复用 services/throttling 的那只桶（capacity 20 / 0.03 每秒）。
@@ -71,21 +72,21 @@ async function targetUser(c: Context<AppEnv>, override?: string) {
   return target ?? null
 }
 
-aiRoutes.get('/ai/report', requireAuth, async (c) => {
+route('GET /ai/report', requireAuth, async (c, ok) => {
   const period = learningPeriodSchema.safeParse(c.req.query('period') ?? 'term')
   if (!period.success) return failure(c, 400, 'invalid-period', 'period must be week, month, term or all')
   const user = await targetUser(c)
   if (!user) return failure(c, 404, 'user-not-found', 'User not found')
   // 老师看别人时给出同班前后一个人，好在页面上 ‹ › 翻
   const viewingOther = user.id !== c.get('user')!.id
-  return success(c, await buildReport(user, period.data, { neighbors: viewingOther }))
+  return ok(await buildReport(user, period.data, { neighbors: viewingOther }))
 })
 
 /**
  * 页面上「AI 帮你分析」那张卡要显示的小结：老师在后台钉住的那份优先（不分时间段），
  * 否则是这个时间段最近生成的一份。都没有就是 null，前端出「AI 帮我分析」按钮。
  */
-aiRoutes.get('/ai/analysis/latest', requireAuth, async (c) => {
+route('GET /ai/analysis/latest', requireAuth, async (c, ok) => {
   const period = learningPeriodSchema.safeParse(c.req.query('period') ?? 'term')
   if (!period.success) return failure(c, 400, 'invalid-period', 'period must be week, month, term or all')
   const user = await targetUser(c)
@@ -97,8 +98,8 @@ aiRoutes.get('/ai/analysis/latest', requireAuth, async (c) => {
     .where(and(eq(schema.aiAnalysis.userId, user.id), or(eq(schema.aiAnalysis.isPinned, true), sql`${schema.aiAnalysis.data}->>'period' = ${period.data}`)))
     .orderBy(desc(schema.aiAnalysis.isPinned), desc(schema.aiAnalysis.createTime))
     .limit(1)
-  if (!row) return success(c, null)
-  return success(c, {
+  if (!row) return ok(null)
+  return ok({
     id: row.analysis.id,
     provider: row.analysis.provider,
     model: row.analysis.model,
@@ -107,7 +108,7 @@ aiRoutes.get('/ai/analysis/latest', requireAuth, async (c) => {
     createTime: row.analysis.createTime,
     isPinned: row.analysis.isPinned,
     username: row.username,
-  } satisfies AiAnalysisRecord)
+  })
 })
 
 const WEEKDAY = '日一二三四五六'
@@ -161,7 +162,7 @@ function analysisFacts(report: LearningReport) {
   }
 }
 
-aiRoutes.post('/ai/analysis', requireAuth, async (c) => {
+route('POST /ai/analysis', requireAuth, async (c) => {
   const parsed = await parseBody(c, aiAnalysisRequestSchema, 'period is required')
   if (!parsed.success) return parsed.response
   // 传 username 的鉴权走 targetUser：非教师传了也只会拿到自己
@@ -253,7 +254,7 @@ async function recordHint(
   }
 }
 
-aiRoutes.post('/ai/hint', requireAuth, async (c) => {
+route('POST /ai/hint', requireAuth, async (c) => {
   const parsed = await parseBody(c, aiHintRequestSchema, 'submissionId is required')
   if (!parsed.success) return parsed.response
   const [row] = await db
@@ -319,7 +320,7 @@ aiRoutes.post('/ai/hint', requireAuth, async (c) => {
   )
 })
 
-aiRoutes.post('/ai/hint/:id/feedback', requireAuth, async (c) => {
+route('POST /ai/hint/:id/feedback', requireAuth, async (c, ok) => {
   const id = queryInteger(c.req.param('id'), 0, { min: 1 })
   const parsed = await readJson(c, aiHintFeedbackRequestSchema)
   if (!id || !parsed.success) return failure(c, 400, 'invalid-request', 'helpful is required')
@@ -345,10 +346,10 @@ aiRoutes.post('/ai/hint/:id/feedback', requireAuth, async (c) => {
     )
     .returning({ id: schema.aiHint.id })
   if (!updated) return failure(c, 404, 'hint-not-found', 'Hint not found')
-  return success(c, null)
+  return ok(null)
 })
 
-aiRoutes.post('/ai/class-analysis', requireAuth, async (c) => {
+route('POST /ai/class-analysis', requireAuth, async (c) => {
   if (!isTeacherOrAbove(c.get('user'))) return failure(c, 403, 'permission-denied', 'Permission denied')
   const parsed = await parseBody(c, classAnalysisRequestSchema, 'Class data is required')
   if (!parsed.success) return parsed.response
@@ -371,7 +372,7 @@ aiRoutes.post('/ai/class-analysis', requireAuth, async (c) => {
   )
 })
 
-aiRoutes.post('/ai/class-pk-analysis', requireAuth, async (c) => {
+route('POST /ai/class-pk-analysis', requireAuth, async (c) => {
   if (!isTeacherOrAbove(c.get('user'))) return failure(c, 403, 'permission-denied', 'Permission denied')
   const parsed = await parseBody(c, classPkAnalysisRequestSchema, 'At least two classes are required')
   if (!parsed.success) return parsed.response

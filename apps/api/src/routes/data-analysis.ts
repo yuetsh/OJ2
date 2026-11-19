@@ -11,20 +11,15 @@ import {
   runDataAnalysisStepRequestSchema,
   saveDataAnalysisCodeRequestSchema,
   submitDataAnalysisOpenRequestSchema,
-  type DataAnalysisAssetPreview,
-  type DataAnalysisDetail,
-  type DataAnalysisListItem,
-  type DataAnalysisProgress,
   type DataAnalysisRunResult,
-  type DataAnalysisStepRunResponse,
-  type DataAnalysisStudentWork,
 } from '@oj2/contract'
 import { and, asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm'
 import { Hono, type Context } from 'hono'
 
 import { optionalAuth, requireAuth, requireTeacher, type AppEnv } from '../auth/middleware'
 import { db, schema } from '../db'
-import { failure, parseBody, success } from '../http'
+import { endpoints } from '../endpoint'
+import { failure, parseBody } from '../http'
 import { suggestActiveClass } from '../services/class-activity'
 import {
   DataAnalysisBusyError,
@@ -39,6 +34,7 @@ import { queryInteger } from './helpers'
 import { rosterCondition } from '../services/users'
 
 export const dataAnalysisRoutes = new Hono<AppEnv>()
+const route = endpoints(dataAnalysisRoutes)
 
 function isTeacher(c: Context<AppEnv>) {
   const user = c.get('user')
@@ -64,7 +60,7 @@ function dataAnalysisSteps(dataAnalysisId: number) {
     .orderBy(asc(schema.dataAnalysisStep.order), asc(schema.dataAnalysisStep.id))
 }
 
-dataAnalysisRoutes.get('/data-analyses', optionalAuth, async (c) => {
+route('GET /data-analyses', optionalAuth, async (c, ok) => {
   const user = c.get('user')
   const passed = user
     ? db
@@ -87,10 +83,10 @@ dataAnalysisRoutes.get('/data-analyses', optionalAuth, async (c) => {
   const rows = await (passed ? query.leftJoin(passed, eq(passed.dataAnalysisId, schema.dataAnalysis.id)) : query)
     .where(isTeacher(c) ? undefined : eq(schema.dataAnalysis.isPublic, true))
     .orderBy(asc(schema.dataAnalysis.order), asc(schema.dataAnalysis.id))
-  return success(c, rows satisfies DataAnalysisListItem[])
+  return ok(rows)
 })
 
-dataAnalysisRoutes.get('/data-analyses/:id', optionalAuth, async (c) => {
+route('GET /data-analyses/:id', optionalAuth, async (c, ok) => {
   const dataAnalysis = await findDataAnalysis(c)
   if (!dataAnalysis) return failure(c, 404, 'data-analysis-not-found', '这一节不存在')
   const user = c.get('user')
@@ -110,7 +106,7 @@ dataAnalysisRoutes.get('/data-analyses/:id', optionalAuth, async (c) => {
       : Promise.resolve([]),
   ])
   const mine = new Map(progress.map((p) => [p.stepId, p]))
-  return success(c, {
+  return ok({
     id: dataAnalysis.id,
     title: dataAnalysis.title,
     description: dataAnalysis.description,
@@ -134,7 +130,7 @@ dataAnalysisRoutes.get('/data-analyses/:id', optionalAuth, async (c) => {
         submittedAt: p?.submittedAt ?? null,
       }
     }),
-  } satisfies DataAnalysisDetail)
+  })
 })
 
 /** 找到这一节里的这一步，以及它前面（含它）的全部步骤 */
@@ -165,13 +161,13 @@ async function saveCodes(userId: number, dataAnalysisId: number, steps: { id: nu
     })
 }
 
-dataAnalysisRoutes.put('/data-analyses/:id/steps/:stepId/code', requireAuth, async (c) => {
+route('PUT /data-analyses/:id/steps/:stepId/code', requireAuth, async (c, ok) => {
   const found = await findStep(c)
   if (!found) return failure(c, 404, 'data-analysis-step-not-found', '这一步不存在')
   const parsed = await parseBody(c, saveDataAnalysisCodeRequestSchema)
   if (!parsed.success) return parsed.response
   await saveCodes(c.get('user')!.id, found.dataAnalysis.id, [found.step], [parsed.data.code])
-  return success(c, null)
+  return ok(null)
 })
 
 function runFailure(c: Context<AppEnv>, err: unknown) {
@@ -192,7 +188,7 @@ function failureOf(result: DataAnalysisRunResult): string | null {
   return null
 }
 
-dataAnalysisRoutes.post('/data-analyses/:id/steps/:stepId/run', requireAuth, async (c) => {
+route('POST /data-analyses/:id/steps/:stepId/run', requireAuth, async (c, ok) => {
   const found = await findStep(c)
   if (!found) return failure(c, 404, 'data-analysis-step-not-found', '这一步不存在')
   const parsed = await parseBody(c, runDataAnalysisStepRequestSchema)
@@ -228,15 +224,15 @@ dataAnalysisRoutes.post('/data-analyses/:id/steps/:stepId/run', requireAuth, asy
     })
     .where(and(eq(schema.dataAnalysisProgress.userId, user.id), eq(schema.dataAnalysisProgress.stepId, step.id)))
 
-  return success(c, {
+  return ok({
     ...result,
     passed,
     referenceCode: passed && step.referenceCode.trim() ? step.referenceCode : null,
-  } satisfies DataAnalysisStepRunResponse)
+  })
 })
 
 /** 开放步骤交上去：一句话 + 交的那一刻的代码。交了就算这一步完成，可以改了再交 */
-dataAnalysisRoutes.post('/data-analyses/:id/steps/:stepId/submit', requireAuth, async (c) => {
+route('POST /data-analyses/:id/steps/:stepId/submit', requireAuth, async (c, ok) => {
   const found = await findStep(c)
   if (!found) return failure(c, 404, 'data-analysis-step-not-found', '这一步不存在')
   if (found.step.kind !== 'open') return failure(c, 400, 'not-open-step', '这一步不用交')
@@ -257,7 +253,7 @@ dataAnalysisRoutes.post('/data-analyses/:id/steps/:stepId/submit', requireAuth, 
       passedAt: sql`coalesce(${schema.dataAnalysisProgress.passedAt}, ${now})`,
     })
     .where(and(eq(schema.dataAnalysisProgress.userId, user.id), eq(schema.dataAnalysisProgress.stepId, step.id)))
-  return success(c, { submittedAt: now })
+  return ok({ submittedAt: now })
 })
 
 // ---------------------------------------------------------------- 素材
@@ -276,17 +272,17 @@ async function findAsset(c: Context<AppEnv>) {
 }
 
 // 素材要登录才能看：老师传的表可能有学生真名（schema.ts 里 data_analysis_asset 那段说明）。没登录的人能看题和步骤
-dataAnalysisRoutes.get('/data-analyses/:id/assets/:assetId/preview', requireAuth, async (c) => {
+route('GET /data-analyses/:id/assets/:assetId/preview', requireAuth, async (c, ok) => {
   const asset = await findAsset(c)
   if (!asset) return failure(c, 404, 'asset-not-found', '这个素材不存在')
   try {
-    return success(c, (await dataAnalysisAssetPreview(asset.dataAnalysisId, asset)) satisfies DataAnalysisAssetPreview)
+    return ok(await dataAnalysisAssetPreview(asset.dataAnalysisId, asset))
   } catch (err) {
     return runFailure(c, err instanceof DataAnalysisRunnerError ? err : new DataAnalysisRunnerError(String(err)))
   }
 })
 
-dataAnalysisRoutes.get('/data-analyses/:id/assets/:assetId/file', requireAuth, async (c) => {
+route('GET /data-analyses/:id/assets/:assetId/file', requireAuth, async (c) => {
   const asset = await findAsset(c)
   if (!asset) return failure(c, 404, 'asset-not-found', '这个素材不存在')
   const [row] = await db.select({ data: schema.dataAnalysisAsset.data }).from(schema.dataAnalysisAsset).where(eq(schema.dataAnalysisAsset.id, asset.id))
@@ -304,7 +300,7 @@ dataAnalysisRoutes.get('/data-analyses/:id/assets/:assetId/file', requireAuth, a
  * 一个班在这一节上的进度。不指定班：先看做过这一节的班里人最多的，没人做过就猜正在上课的班。
  * 分组（卡在第几步、卡在哪条检查）在前端做 —— 口径要随界面调，放前端改起来不用动接口。
  */
-dataAnalysisRoutes.get('/data-analyses/:id/progress', requireTeacher, async (c) => {
+route('GET /data-analyses/:id/progress', requireTeacher, async (c, ok) => {
   const dataAnalysis = await findDataAnalysis(c)
   if (!dataAnalysis) return failure(c, 404, 'data-analysis-not-found', '这一节不存在')
   const users = sql<number>`count(distinct ${schema.dataAnalysisProgress.userId})::int`
@@ -357,7 +353,7 @@ dataAnalysisRoutes.get('/data-analyses/:id/progress', requireTeacher, async (c) 
         )
     : []
   const cell = new Map(progress.map((p) => [`${p.userId}:${p.stepId}`, p]))
-  return success(c, {
+  return ok({
     className,
     classes,
     steps: steps.map((s) => ({ id: s.id, title: s.title, kind: s.kind })),
@@ -375,7 +371,7 @@ dataAnalysisRoutes.get('/data-analyses/:id/progress', requireTeacher, async (c) 
         }
       }),
     })),
-  } satisfies DataAnalysisProgress)
+  })
 })
 
 async function studentRows(dataAnalysisId: number, userId: number) {
@@ -386,26 +382,26 @@ async function studentRows(dataAnalysisId: number, userId: number) {
   return new Map(rows.map((r) => [r.stepId, r]))
 }
 
-dataAnalysisRoutes.get('/data-analyses/:id/progress/:userId', requireTeacher, async (c) => {
+route('GET /data-analyses/:id/progress/:userId', requireTeacher, async (c, ok) => {
   const dataAnalysis = await findDataAnalysis(c)
   if (!dataAnalysis) return failure(c, 404, 'data-analysis-not-found', '这一节不存在')
   const [steps, rows] = await Promise.all([
     dataAnalysisSteps(dataAnalysis.id),
     studentRows(dataAnalysis.id, queryInteger(c.req.param('userId'), 0, { min: 1 })),
   ])
-  return success(c, {
+  return ok({
     steps: steps.map((s) => {
       const p = rows.get(s.id)
       return { code: p?.code ?? null, openText: p?.openText ?? null, openCode: p?.openCode ?? null }
     }),
-  } satisfies DataAnalysisStudentWork)
+  })
 })
 
 /**
  * 老师看一个学生的某一步：拿他存着的代码现跑（运行结果不存，见 data_analysis_progress 的注释）。
  * 开放步骤交过的，跑交的那一份；没动过的步骤用初始代码。
  */
-dataAnalysisRoutes.post('/data-analyses/:id/progress/:userId/steps/:stepId/run', requireTeacher, async (c) => {
+route('POST /data-analyses/:id/progress/:userId/steps/:stepId/run', requireTeacher, async (c, ok) => {
   const found = await findStep(c)
   if (!found) return failure(c, 404, 'data-analysis-step-not-found', '这一步不存在')
   const { dataAnalysis, steps, index } = found
@@ -416,7 +412,7 @@ dataAnalysisRoutes.post('/data-analyses/:id/progress/:userId/steps/:stepId/run',
   })
   try {
     const result = await runDataAnalysis(c.get('user')!.id, buildRunRequest(steps, index, await dataAnalysisAssetsPayload(dataAnalysis.id), codes))
-    return success(c, result satisfies DataAnalysisRunResult)
+    return ok(result)
   } catch (err) {
     return runFailure(c, err)
   }

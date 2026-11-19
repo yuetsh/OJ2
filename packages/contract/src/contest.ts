@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 import { paginatedSchema, sampleUserSchema } from './common'
-import { problemDetailSchema, problemListItemSchema } from './problem'
+import { problemDetailSchema, problemListItemSchema, type ProblemDetail, type ProblemListItem } from './problem'
 
 export const contestStatusSchema = z.enum(['-1', '0', '1'])
 
@@ -154,3 +154,21 @@ export type ContestClassView = z.infer<typeof contestClassViewSchema>
 export type ContestStatus = z.infer<typeof contestStatusSchema>
 export type ContestPasswordRequest = z.input<typeof contestPasswordRequestSchema>
 export type ContestProblems = z.infer<typeof contestProblemsSchema>
+
+export interface ContestEndpoints {
+  /** status：'1' 没开始、'0' 进行中、'-1' 结束了；tag 给「考试」= 期中和期末；joined: '1' 只看我交过题的 */
+  'GET /contests': {
+    query: { offset?: number; limit?: number; keyword?: string; status?: string; tag?: string; joined?: '1' }
+    response: ContestList
+  }
+  'GET /contests/:id': { response: Contest }
+  /** 输对密码回裸 true，输错是 403 */
+  'POST /contests/:id/access': { body: ContestPasswordRequest; response: true }
+  'GET /contests/:id/access': { response: ContestAccess }
+  'GET /contests/:id/problems': { response: ProblemListItem[] }
+  /** 和 GET /problems/:id 共用前端 getProblem()，那边挂着运行时闸门 */
+  'GET /contests/:id/problems/:displayId': { response: ProblemDetail }
+  'GET /contests/:id/scoreboard': { response: ContestScoreboard }
+  /** 只有老师 */
+  'GET /contests/:id/class-view': { response: ContestClassView }
+}

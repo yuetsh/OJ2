@@ -1,16 +1,18 @@
-import { createContestRequestSchema, updateAcmHelperRequestSchema, updateContestRequestSchema, type AdminContest, type AdminContestList } from '@oj2/contract'
+import { createContestRequestSchema, updateAcmHelperRequestSchema, updateContestRequestSchema, type AdminContest } from '@oj2/contract'
 import { and, count, countDistinct, desc, eq, ilike, inArray } from 'drizzle-orm'
 import { Hono } from 'hono'
 
 import { requireTeacher, type AppEnv } from '../../auth/middleware'
 import { db, schema } from '../../db'
-import { failure, parseBody, success } from '../../http'
+import { endpoints } from '../../endpoint'
+import { failure, parseBody } from '../../http'
 import { contestStatus } from '../../services/contest'
 import { queryInteger } from '../helpers'
 import { sampleUser } from '../../services/users'
 import { ownsOrSuper } from '../../services/permissions'
 
 export const adminContestRoutes = new Hono<AppEnv>()
+const route = endpoints(adminContestRoutes, '/admin')
 
 async function serialize(row: { contest: typeof schema.contest.$inferSelect; user: typeof schema.user.$inferSelect; realName: string | null }) {
   return {
@@ -53,7 +55,7 @@ function validatePayload(data: { startTime: string; endTime: string }) {
   return null
 }
 
-adminContestRoutes.get('/contests', requireTeacher, async (c) => {
+route('GET /admin/contests', requireTeacher, async (c, ok) => {
   const limit = queryInteger(c.req.query('limit'), 10, { min: 1, max: 250 })
   const offset = queryInteger(c.req.query('offset'), 0, { min: 0 })
   const user = c.get('user')!
@@ -101,7 +103,7 @@ adminContestRoutes.get('/contests', requireTeacher, async (c) => {
     : [[], []]
   const problemsOf = new Map(problemCounts.map((row) => [row.contestId, row.value]))
   const peopleOf = new Map(participantCounts.map((row) => [row.contestId, row.value]))
-  return success(c, {
+  return ok({
     results: await Promise.all(
       rows.map(async (row) => ({
         ...(await serialize(row)),
@@ -110,18 +112,18 @@ adminContestRoutes.get('/contests', requireTeacher, async (c) => {
       })),
     ),
     total: totalRows[0]?.value ?? 0,
-  } satisfies AdminContestList)
+  })
 })
 
-adminContestRoutes.get('/contests/:id', requireTeacher, async (c) => {
+route('GET /admin/contests/:id', requireTeacher, async (c, ok) => {
   const [row] = await selectContest(queryInteger(c.req.param('id'), 0, { min: 1 }))
   if (!row || !ownsOrSuper(c.get('user')!, row.contest)) {
     return failure(c, 404, 'contest-not-found', 'Contest does not exist')
   }
-  return success(c, await serialize(row))
+  return ok(await serialize(row))
 })
 
-adminContestRoutes.post('/contests', requireTeacher, async (c) => {
+route('POST /admin/contests', requireTeacher, async (c, ok) => {
   const parsed = await parseBody(c, createContestRequestSchema)
   if (!parsed.success) return parsed.response
   const error = validatePayload(parsed.data)
@@ -145,10 +147,10 @@ adminContestRoutes.post('/contests', requireTeacher, async (c) => {
     })
     .returning({ id: schema.contest.id })
   const [row] = await selectContest(created!.id)
-  return success(c, await serialize(row!), 201)
+  return ok(await serialize(row!), 201)
 })
 
-adminContestRoutes.put('/contests/:id', requireTeacher, async (c) => {
+route('PUT /admin/contests/:id', requireTeacher, async (c, ok) => {
   const id = queryInteger(c.req.param('id'), 0, { min: 1 })
   const parsed = await parseBody(c, updateContestRequestSchema)
   if (!parsed.success) return parsed.response
@@ -173,10 +175,10 @@ adminContestRoutes.put('/contests/:id', requireTeacher, async (c) => {
     })
     .where(eq(schema.contest.id, id))
   const [row] = await selectContest(id)
-  return success(c, await serialize(row!))
+  return ok(await serialize(row!))
 })
 
-adminContestRoutes.post('/contests/:id/clone', requireTeacher, async (c) => {
+route('POST /admin/contests/:id/clone', requireTeacher, async (c, ok) => {
   const id = queryInteger(c.req.param('id'), 0, { min: 1 })
   const [original] = await selectContest(id)
   // 这个接口是干什么的：**把以前那场比赛快速再开一场**，不用从头建一遍题。
@@ -274,14 +276,14 @@ adminContestRoutes.post('/contests/:id/clone', requireTeacher, async (c) => {
   })
 
   const [row] = await selectContest(cloned)
-  return success(c, await serialize(row!), 201)
+  return ok(await serialize(row!), 201)
 })
 
 // ---------------------------------------------------------------- 赛后核查
 // 「看过了」的标记。列表原来是后台单独一页（审核），2026-10 并进前台比赛页老师的「成绩」，
 // 数据从 GET /contests/:id/class-view 来，这里只剩写标记
 
-adminContestRoutes.put('/contests/:id/acm-helper', requireTeacher, async (c) => {
+route('PUT /admin/contests/:id/acm-helper', requireTeacher, async (c, ok) => {
   const contestId = queryInteger(c.req.param('id'), 0, { min: 1 })
   const parsed = await parseBody(c, updateAcmHelperRequestSchema)
   if (!parsed.success) return parsed.response
@@ -306,5 +308,5 @@ adminContestRoutes.put('/contests/:id/acm-helper', requireTeacher, async (c) => 
   entry.checked = parsed.data.checked
   info[parsed.data.problemId] = entry
   await db.update(schema.acmContestRank).set({ submissionInfo: info }).where(eq(schema.acmContestRank.id, rank.id))
-  return success(c, null)
+  return ok(null)
 })

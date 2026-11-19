@@ -1,23 +1,9 @@
-import {
-  toAdminType,
-  toProblemPermission,
-  type AdminDataAnalysis,
-  type AdminDataAnalysisListItem,
-  type AdminLessonRequest,
-  type CreateDataAnalysisRequest,
-  type ReorderDataAnalysesRequest,
-  type DataAnalysisAsset,
-  type DataAnalysisAssetPreview,
-  type DataAnalysisRunResult,
-  type DataAnalysisTrialRequest,
-  type SaveDataAnalysisRequest,
-} from '@oj2/contract'
+import { toAdminType, toProblemPermission, type AdminLessonRequest, type DataAnalysisTrialRequest, type SaveDataAnalysisRequest } from '@oj2/contract'
 import type {
   AddContestProblemRequest,
   ChallengeInput,
   ChallengeSuggestionsResponse,
   CreateAchievementRequest,
-  CreateContestRequest,
   CreateProblemRequest,
   GenerateSqlTestCaseRequest,
   ImportUsersRequest,
@@ -25,18 +11,13 @@ import type {
   ReorderContestProblemsRequest,
   SqlPreviewRequest,
   UpdateAchievementRequest,
-  UpdateAcmHelperRequest,
-  UpdateContestRequest,
   UpdateProblemRequest,
 } from '@oj2/contract'
-import api, { call } from 'utils/api'
+import api, { call, endpointUrl } from 'utils/api'
 import { toAdminProblemRow } from 'admin/transforms'
 import type {
   GenerateSqlTestCaseResponse,
   SqlTestCaseScript,
-  AdminAiReport,
-  AdminAiReportList,
-  AdminContestList,
   OrphanImage,
   AdminProblem,
   AdminProblemList,
@@ -244,9 +225,7 @@ export function deleteUsers(userIDs: number[]) {
 }
 
 export function getContestList(offset = 0, limit = 10, keyword: string) {
-  return api.get<AdminContestList>('admin/contests', {
-    params: { offset, limit, keyword },
-  })
+  return call('GET /admin/contests', { query: { offset, limit, keyword } })
 }
 
 // 上传图片
@@ -370,19 +349,19 @@ function toContestBody(contest: AdminContest | BlankContest) {
 }
 
 export function createContest(contest: BlankContest) {
-  return api.post<AdminContest>('admin/contests', toContestBody(contest) satisfies CreateContestRequest)
+  return call('POST /admin/contests', { body: toContestBody(contest) })
 }
 
 export function editContest(contest: AdminContest | BlankContest) {
-  return api.put<AdminContest>(`admin/contests/${(contest as AdminContest).id}`, toContestBody(contest) satisfies UpdateContestRequest)
+  return call('PUT /admin/contests/:id', { path: { id: (contest as AdminContest).id }, body: toContestBody(contest) })
 }
 
 export function cloneContest(contestId: number) {
-  return api.post<AdminContest>(`admin/contests/${contestId}/clone`)
+  return call('POST /admin/contests/:id/clone', { path: { id: contestId } })
 }
 
 export function getContest(id: string) {
-  return api.get<AdminContest>(`admin/contests/${id}`)
+  return call('GET /admin/contests/:id', { path: { id } })
 }
 
 export function addProblemForContest(contestID: string, problemID: number, displayID: string) {
@@ -540,11 +519,7 @@ export function makeProblemPublic(id: number, displayId: string) {
 
 // 比赛辅助检查
 export function updateACMHelperChecked(contest_id: number, rank_id: number, problem_id: string, checked: boolean) {
-  return api.put(`admin/contests/${contest_id}/acm-helper`, {
-    rankId: rank_id,
-    problemId: problem_id,
-    checked,
-  } satisfies UpdateAcmHelperRequest)
+  return call('PUT /admin/contests/:id/acm-helper', { path: { id: contest_id }, body: { rankId: rank_id, problemId: problem_id, checked } })
 }
 
 // 专题管理 API
@@ -663,23 +638,19 @@ export function getGradeTrend(params: { grade?: string; compare?: string }) {
 
 // AI 学习分析报告
 export function getAIReportList(offset = 0, limit = 10, username = '') {
-  return api.get<AdminAiReportList>('admin/ai/reports', {
-    params: { offset, limit, username: username || undefined },
-  })
+  return call('GET /admin/ai/reports', { query: { offset, limit, username: username || undefined } })
 }
 
 export function getAIReportDetail(id: number) {
-  return api.get<AdminAiReport>(`admin/ai/reports/${id}`)
+  return call('GET /admin/ai/reports/:id', { path: { id } })
 }
 
 export function pinAIReport(id: number) {
-  return api.post<{ isPinned: boolean }>(`admin/ai/reports/${id}/pin`)
+  return call('POST /admin/ai/reports/:id/pin', { path: { id } })
 }
 
 export function getPinnedAIReports() {
-  return api.get<AdminAiReportList>('admin/ai/reports', {
-    params: { pinnedOnly: 'true' },
-  })
+  return call('GET /admin/ai/reports', { query: { pinnedOnly: 'true' } })
 }
 
 // ==================== 成就 ====================
@@ -746,49 +717,49 @@ export function deleteAdminLesson(id: number) {
 // ---------- 数据分析（dataAnalysis） ----------
 
 export function getAdminDataAnalyses() {
-  return api.get<AdminDataAnalysisListItem[]>('admin/data-analyses')
+  return call('GET /admin/data-analyses')
 }
 
 export function reorderAdminDataAnalyses(ids: number[]) {
-  return api.put<null>('admin/data-analysis-order', { ids } satisfies ReorderDataAnalysesRequest)
+  return call('PUT /admin/data-analysis-order', { body: { ids } })
 }
 
 export function getAdminDataAnalysis(id: number) {
-  return api.get<AdminDataAnalysis>(`admin/data-analyses/${id}`)
+  return call('GET /admin/data-analyses/:id', { path: { id } })
 }
 
 export function createAdminDataAnalysis(title: string) {
-  return api.post<AdminDataAnalysis>('admin/data-analyses', { title } satisfies CreateDataAnalysisRequest)
+  return call('POST /admin/data-analyses', { body: { title } })
 }
 
 export function saveAdminDataAnalysis(id: number, body: SaveDataAnalysisRequest) {
-  return api.put<AdminDataAnalysis>(`admin/data-analyses/${id}`, body)
+  return call('PUT /admin/data-analyses/:id', { path: { id }, body })
 }
 
 export function deleteAdminDataAnalysis(id: number) {
-  return api.delete<null>(`admin/data-analyses/${id}`)
+  return call('DELETE /admin/data-analyses/:id', { path: { id } })
 }
 
 export function uploadDataAnalysisAsset(dataAnalysisId: number, file: File) {
   const form = new window.FormData()
   form.append('file', file)
-  return api.post<DataAnalysisAsset>(`admin/data-analyses/${dataAnalysisId}/assets`, form)
+  return call('POST /admin/data-analyses/:id/assets', { path: { id: dataAnalysisId }, body: form })
 }
 
 export function deleteDataAnalysisAsset(dataAnalysisId: number, assetId: number) {
-  return api.delete<null>(`admin/data-analyses/${dataAnalysisId}/assets/${assetId}`)
+  return call('DELETE /admin/data-analyses/:id/assets/:assetId', { path: { id: dataAnalysisId, assetId } })
 }
 
 export function getDataAnalysisAssetPreview(dataAnalysisId: number, assetId: number) {
-  return api.get<DataAnalysisAssetPreview>(`admin/data-analyses/${dataAnalysisId}/assets/${assetId}/preview`)
+  return call('GET /admin/data-analyses/:id/assets/:assetId/preview', { path: { id: dataAnalysisId, assetId } })
 }
 
 export function dataAnalysisAssetFileUrl(dataAnalysisId: number, assetId: number) {
-  return `/api/admin/data-analyses/${dataAnalysisId}/assets/${assetId}/file`
+  return endpointUrl('GET /admin/data-analyses/:id/assets/:assetId/file', { path: { id: dataAnalysisId, assetId } })
 }
 
 export function trialDataAnalysisStep(dataAnalysisId: number, body: DataAnalysisTrialRequest) {
-  return api.post<DataAnalysisRunResult>(`admin/data-analyses/${dataAnalysisId}/trial`, body)
+  return call('POST /admin/data-analyses/:id/trial', { path: { id: dataAnalysisId }, body })
 }
 
 // ---------- 数据标注（labeling） ----------
@@ -827,34 +798,28 @@ export function uploadLabelingImage(id: number, file: Blob) {
 
 // ---------- 训练模型（model-training） ----------
 
-import type {
-  AdminModelTraining,
-  AdminModelTrainingListItem,
-  CreateModelTrainingRequest,
-  ReorderModelTrainingsRequest,
-  SaveModelTrainingRequest,
-} from '@oj2/contract'
+import type { SaveModelTrainingRequest } from '@oj2/contract'
 
 export function getAdminModelTrainings() {
-  return api.get<AdminModelTrainingListItem[]>('admin/model-trainings')
+  return call('GET /admin/model-trainings')
 }
 
 export function reorderAdminModelTrainings(ids: number[]) {
-  return api.put<null>('admin/model-training-order', { ids } satisfies ReorderModelTrainingsRequest)
+  return call('PUT /admin/model-training-order', { body: { ids } })
 }
 
 export function getAdminModelTraining(id: number) {
-  return api.get<AdminModelTraining>(`admin/model-trainings/${id}`)
+  return call('GET /admin/model-trainings/:id', { path: { id } })
 }
 
 export function createAdminModelTraining(title: string) {
-  return api.post<AdminModelTraining>('admin/model-trainings', { title } satisfies CreateModelTrainingRequest)
+  return call('POST /admin/model-trainings', { body: { title } })
 }
 
 export function saveAdminModelTraining(id: number, body: SaveModelTrainingRequest) {
-  return api.put<AdminModelTraining>(`admin/model-trainings/${id}`, body)
+  return call('PUT /admin/model-trainings/:id', { path: { id }, body })
 }
 
 export function deleteAdminModelTraining(id: number) {
-  return api.delete<null>(`admin/model-trainings/${id}`)
+  return call('DELETE /admin/model-trainings/:id', { path: { id } })
 }

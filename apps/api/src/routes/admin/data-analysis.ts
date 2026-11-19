@@ -15,15 +15,14 @@ import {
   type AdminDataAnalysis,
   type AdminDataAnalysisListItem,
   type DataAnalysisAsset,
-  type DataAnalysisAssetPreview,
-  type DataAnalysisRunResult,
 } from '@oj2/contract'
 import { and, asc, countDistinct, eq, inArray, ne, sql } from 'drizzle-orm'
 import { Hono, type Context } from 'hono'
 
 import { requireTeacher, type AppEnv } from '../../auth/middleware'
 import { db, schema } from '../../db'
-import { failure, parseBody, success } from '../../http'
+import { endpoints } from '../../endpoint'
+import { failure, parseBody } from '../../http'
 import {
   DataAnalysisBusyError,
   DataAnalysisRunnerError,
@@ -39,6 +38,7 @@ import { queryInteger } from '../helpers'
 import { sampleUser } from '../../services/users'
 
 export const adminDataAnalysisRoutes = new Hono<AppEnv>()
+const route = endpoints(adminDataAnalysisRoutes, '/admin')
 
 function selectDataAnalysis(id: number) {
   return db
@@ -95,7 +95,7 @@ async function serializeDataAnalysis(id: number): Promise<AdminDataAnalysis | nu
 
 const stepCountColumn = sql<number>`(select count(*) from "data_analysis_step" s where s."data_analysis_id" = "data_analysis"."id")`.mapWith(Number)
 
-adminDataAnalysisRoutes.get('/data-analyses', requireTeacher, async (c) => {
+route('GET /admin/data-analyses', requireTeacher, async (c, ok) => {
   const [rows, studentRows] = await Promise.all([
     db
       .select({ dataAnalysis: schema.dataAnalysis, user: schema.user, realName: schema.userProfile.realName, stepCount: stepCountColumn })
@@ -112,8 +112,7 @@ adminDataAnalysisRoutes.get('/data-analyses', requireTeacher, async (c) => {
       .groupBy(schema.dataAnalysisProgress.dataAnalysisId),
   ])
   const students = new Map(studentRows.map((r) => [r.dataAnalysisId, r.students]))
-  return success(
-    c,
+  return ok(
     rows.map(
       (r) =>
         ({
@@ -130,7 +129,7 @@ adminDataAnalysisRoutes.get('/data-analyses', requireTeacher, async (c) => {
 })
 
 /** 新建只要一个标题：建好就进编辑页，素材要挂在已经存在的一节下面 */
-adminDataAnalysisRoutes.post('/data-analyses', requireTeacher, async (c) => {
+route('POST /admin/data-analyses', requireTeacher, async (c, ok) => {
   const parsed = await parseBody(c, createDataAnalysisRequestSchema)
   if (!parsed.success) return parsed.response
   const now = new Date().toISOString()
@@ -145,11 +144,11 @@ adminDataAnalysisRoutes.post('/data-analyses', requireTeacher, async (c) => {
       updatedAt: now,
     })
     .returning({ id: schema.dataAnalysis.id })
-  return success(c, (await serializeDataAnalysis(created!.id))!, 201)
+  return ok((await serializeDataAnalysis(created!.id))!, 201)
 })
 
 /** 拖动排序。路径不叫 /data-analyses/order：会和下面的 /data-analyses/:id 撞 */
-adminDataAnalysisRoutes.put('/data-analysis-order', requireTeacher, async (c) => {
+route('PUT /admin/data-analysis-order', requireTeacher, async (c, ok) => {
   const parsed = await parseBody(c, reorderDataAnalysesRequestSchema)
   if (!parsed.success) return parsed.response
   await db.transaction(async (tx) => {
@@ -161,20 +160,20 @@ adminDataAnalysisRoutes.put('/data-analysis-order', requireTeacher, async (c) =>
         .where(eq(schema.dataAnalysis.id, id))
     }
   })
-  return success(c, null)
+  return ok(null)
 })
 
-adminDataAnalysisRoutes.get('/data-analyses/:id', requireTeacher, async (c) => {
+route('GET /admin/data-analyses/:id', requireTeacher, async (c, ok) => {
   const dataAnalysis = await serializeDataAnalysis(queryInteger(c.req.param('id'), 0, { min: 1 }))
   if (!dataAnalysis) return failure(c, 404, 'data-analysis-not-found', '这一节不存在')
-  return success(c, dataAnalysis)
+  return ok(dataAnalysis)
 })
 
 /**
  * 整节一起存（出题页只有一个「保存」）。步骤按数组顺序排：带 id 的改、不带的建、
  * 原来有而这次没出现的删掉 —— 学生在那一步的进度跟着没（data_analysis_progress.step_id CASCADE）。
  */
-adminDataAnalysisRoutes.put('/data-analyses/:id', requireTeacher, async (c) => {
+route('PUT /admin/data-analyses/:id', requireTeacher, async (c, ok) => {
   const id = queryInteger(c.req.param('id'), 0, { min: 1 })
   const parsed = await parseBody(c, saveDataAnalysisRequestSchema)
   if (!parsed.success) return parsed.response
@@ -189,7 +188,7 @@ adminDataAnalysisRoutes.put('/data-analyses/:id', requireTeacher, async (c) => {
     return failure(c, 409, 'stale-steps', '有的步骤已经被别人删掉了，刷新一下再改')
   }
 
-  const ok = await db.transaction(async (tx) => {
+  const saved = await db.transaction(async (tx) => {
     const updated = await tx
       .update(schema.dataAnalysis)
       .set({ ...dataAnalysis, updatedAt: new Date().toISOString() })
@@ -211,24 +210,24 @@ adminDataAnalysisRoutes.put('/data-analyses/:id', requireTeacher, async (c) => {
     }
     return true
   })
-  if (!ok) return failure(c, 404, 'data-analysis-not-found', '这一节不存在')
-  return success(c, (await serializeDataAnalysis(id))!)
+  if (!saved) return failure(c, 404, 'data-analysis-not-found', '这一节不存在')
+  return ok((await serializeDataAnalysis(id))!)
 })
 
-adminDataAnalysisRoutes.delete('/data-analyses/:id', requireTeacher, async (c) => {
+route('DELETE /admin/data-analyses/:id', requireTeacher, async (c, ok) => {
   // 步骤、素材、学生进度都随这一节一起没（data_analysis_id 全是 CASCADE）
   const deleted = await db
     .delete(schema.dataAnalysis)
     .where(eq(schema.dataAnalysis.id, queryInteger(c.req.param('id'), 0, { min: 1 })))
     .returning({ id: schema.dataAnalysis.id })
   if (!deleted.length) return failure(c, 404, 'data-analysis-not-found', '这一节不存在')
-  return success(c, null)
+  return ok(null)
 })
 
 // ---------------------------------------------------------------- 素材
 
 /** 上传即生效，不等「保存」。同名的覆盖（删旧的、插新的，新 id）。 */
-adminDataAnalysisRoutes.post('/data-analyses/:id/assets', requireTeacher, async (c) => {
+route('POST /admin/data-analyses/:id/assets', requireTeacher, async (c, ok) => {
   const dataAnalysisId = queryInteger(c.req.param('id'), 0, { min: 1 })
   const form = await c.req.formData().catch(() => null)
   const file = form?.get('file')
@@ -256,10 +255,10 @@ adminDataAnalysisRoutes.post('/data-analyses/:id/assets', requireTeacher, async 
       .returning({ id: schema.dataAnalysisAsset.id, name: schema.dataAnalysisAsset.name, size: schema.dataAnalysisAsset.size })
     return row!
   })
-  return success(c, created satisfies DataAnalysisAsset, 201)
+  return ok(created, 201)
 })
 
-adminDataAnalysisRoutes.delete('/data-analyses/:id/assets/:assetId', requireTeacher, async (c) => {
+route('DELETE /admin/data-analyses/:id/assets/:assetId', requireTeacher, async (c, ok) => {
   const deleted = await db
     .delete(schema.dataAnalysisAsset)
     .where(
@@ -270,7 +269,7 @@ adminDataAnalysisRoutes.delete('/data-analyses/:id/assets/:assetId', requireTeac
     )
     .returning({ id: schema.dataAnalysisAsset.id })
   if (!deleted.length) return failure(c, 404, 'asset-not-found', '这个素材不存在')
-  return success(c, null)
+  return ok(null)
 })
 
 async function findAsset(c: Context<AppEnv>) {
@@ -287,18 +286,18 @@ async function findAsset(c: Context<AppEnv>) {
   return asset
 }
 
-adminDataAnalysisRoutes.get('/data-analyses/:id/assets/:assetId/preview', requireTeacher, async (c) => {
+route('GET /admin/data-analyses/:id/assets/:assetId/preview', requireTeacher, async (c, ok) => {
   const asset = await findAsset(c)
   if (!asset) return failure(c, 404, 'asset-not-found', '这个素材不存在')
   try {
-    return success(c, (await dataAnalysisAssetPreview(asset.dataAnalysisId, asset)) satisfies DataAnalysisAssetPreview)
+    return ok(await dataAnalysisAssetPreview(asset.dataAnalysisId, asset))
   } catch (error) {
     console.error('DataAnalysis asset preview failed', error)
     return failure(c, 502, 'data-analysis-unavailable', '运行器暂时连不上')
   }
 })
 
-adminDataAnalysisRoutes.get('/data-analyses/:id/assets/:assetId/file', requireTeacher, async (c) => {
+route('GET /admin/data-analyses/:id/assets/:assetId/file', requireTeacher, async (c) => {
   const asset = await findAsset(c)
   if (!asset) return failure(c, 404, 'asset-not-found', '这个素材不存在')
   const [row] = await db.select({ data: schema.dataAnalysisAsset.data }).from(schema.dataAnalysisAsset).where(eq(schema.dataAnalysisAsset.id, asset.id))
@@ -313,7 +312,7 @@ adminDataAnalysisRoutes.get('/data-analyses/:id/assets/:assetId/file', requireTe
 // ---------------------------------------------------------------- 试跑
 
 /** 出题页「试跑这一步」：用编辑器里还没存的答案，从第 1 步跑到这一步（设计文档第 6 节）。 */
-adminDataAnalysisRoutes.post('/data-analyses/:id/trial', requireTeacher, async (c) => {
+route('POST /admin/data-analyses/:id/trial', requireTeacher, async (c, ok) => {
   const dataAnalysisId = queryInteger(c.req.param('id'), 0, { min: 1 })
   const parsed = await parseBody(c, dataAnalysisTrialRequestSchema)
   if (!parsed.success) return parsed.response
@@ -325,7 +324,7 @@ adminDataAnalysisRoutes.post('/data-analyses/:id/trial', requireTeacher, async (
   if (!dataAnalysis) return failure(c, 404, 'data-analysis-not-found', '这一节不存在')
   try {
     const result = await runDataAnalysis(c.get('user')!.id, buildRunRequest(steps, index, await dataAnalysisAssetsPayload(dataAnalysisId)))
-    return success(c, result satisfies DataAnalysisRunResult)
+    return ok(result)
   } catch (err) {
     if (err instanceof DataAnalysisBusyError) return failure(c, 429, 'data-analysis-busy', '上一次还没跑完，稍等一下')
     if (err instanceof DataAnalysisTooLongError)

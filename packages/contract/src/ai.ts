@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import type { RawResponse } from './endpoints'
+
 import { classPkPeriodSchema } from './ranking'
 
 /**
@@ -252,3 +254,24 @@ export type AiHintDone = z.infer<typeof aiHintDoneSchema>
 export type AiHintFeedbackRequest = z.input<typeof aiHintFeedbackRequestSchema>
 export type ClassAnalysisRequest = z.input<typeof classAnalysisRequestSchema>
 export type ClassPkAnalysisRequest = z.input<typeof classPkAnalysisRequestSchema>
+
+/**
+ * 「智能分析」和 AI 提示。四条生成的都是流（SSE），前端走 utils/stream.ts 的 authFetch，不走 call；
+ * 只有限流、参数不对这类失败是普通的 JSON 错误信封
+ */
+export interface AiEndpoints {
+  /** username 只有老师传才生效，学生传了也只会拿到自己 */
+  'GET /ai/report': { query: { period?: LearningPeriod; username?: string }; response: LearningReport }
+  /** 老师钉住的优先，否则是这个时间段最近一份；都没有是 null */
+  'GET /ai/analysis/latest': { query: { period?: LearningPeriod; username?: string }; response: AiAnalysisRecord | null }
+  /** 生成学习小结，流 */
+  'POST /ai/analysis': { body: AiAnalysisRequest; response: RawResponse }
+  /** 生成一条提示，整段生成、过滤通过才推（done 事件带 AiHintDone） */
+  'POST /ai/hint': { body: AiHintRequest; response: RawResponse }
+  /** 学生评价一条提示，可以改票 */
+  'POST /ai/hint/:id/feedback': { body: AiHintFeedbackRequest; response: null }
+  /** 老师：一个班的分析，流 */
+  'POST /ai/class-analysis': { body: ClassAnalysisRequest; response: RawResponse }
+  /** 老师：班级 PK 的分析，流 */
+  'POST /ai/class-pk-analysis': { body: ClassPkAnalysisRequest; response: RawResponse }
+}

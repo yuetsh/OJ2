@@ -15,20 +15,21 @@ import {
   type ModelTrainingDetail,
   type ModelTrainingEdits,
   type ModelTrainingListItem,
-  type ModelTrainingProgress,
 } from '@oj2/contract'
 import { and, asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm'
 import { Hono, type Context } from 'hono'
 
 import { optionalAuth, requireAuth, requireTeacher, type AppEnv } from '../auth/middleware'
 import { db, schema } from '../db'
-import { failure, parseBody, success } from '../http'
+import { endpoints } from '../endpoint'
+import { failure, parseBody } from '../http'
 import { suggestActiveClass } from '../services/class-activity'
 import { buildReview, cleanEdits, editsError, passes, runTraining, selectItems, splitItems } from '../services/model-training'
 import { queryInteger } from './helpers'
 import { rosterCondition } from '../services/users'
 
 export const modelTrainingRoutes = new Hono<AppEnv>()
+const route = endpoints(modelTrainingRoutes)
 
 function isTeacher(c: Context<AppEnv>) {
   const user = c.get('user')
@@ -99,7 +100,7 @@ async function detail(c: Context<AppEnv>, lesson: Lesson): Promise<ModelTraining
   }
 }
 
-modelTrainingRoutes.get('/model-trainings', optionalAuth, async (c) => {
+route('GET /model-trainings', optionalAuth, async (c, ok) => {
   const user = c.get('user')
   const lessons = await db
     .select({
@@ -118,16 +119,13 @@ modelTrainingRoutes.get('/model-trainings', optionalAuth, async (c) => {
         .where(eq(schema.modelTrainingWork.userId, user.id))
     : []
   const mine = new Map(works.map((w) => [w.id, w]))
-  return success(
-    c,
-    lessons.map((l) => ({ ...l, best: mine.get(l.id)?.best ?? null, passed: !!mine.get(l.id)?.passedAt }) satisfies ModelTrainingListItem),
-  )
+  return ok(lessons.map((l) => ({ ...l, best: mine.get(l.id)?.best ?? null, passed: !!mine.get(l.id)?.passedAt }) satisfies ModelTrainingListItem))
 })
 
-modelTrainingRoutes.get('/model-trainings/:id', optionalAuth, async (c) => {
+route('GET /model-trainings/:id', optionalAuth, async (c, ok) => {
   const lesson = await findLesson(c)
   if (!lesson) return failure(c, 404, 'model-training-not-found', '这一节不存在')
-  return success(c, await detail(c, lesson))
+  return ok(await detail(c, lesson))
 })
 
 /** 读请求体里的改动并校验。成功回 { lesson, edits }，失败回响应 */
@@ -155,20 +153,20 @@ function saveEdits(userId: number, lessonId: number, edits: ModelTrainingEdits) 
 }
 
 /** 存改动（页面上改一处存一次，不训练）。离开页面再回来，改到一半的还在 */
-modelTrainingRoutes.put('/model-trainings/:id/work', requireAuth, async (c) => {
+route('PUT /model-trainings/:id/work', requireAuth, async (c, ok) => {
   const read = await readEdits(c)
-  if ('response' in read) return read.response
+  if (read.response) return read.response
   await saveEdits(c.get('user')!.id, read.lesson.id, read.edits)
-  return success(c, null)
+  return ok(null)
 })
 
 /**
  * 训练一次：存改动 → 训练 → 两份测试 → 记一行。最后考到线就记第一次达标的时间，之后不撤销；
  * 最高分只往上走。回整节的样子（判错的、复盘都跟着变）。
  */
-modelTrainingRoutes.post('/model-trainings/:id/train', requireAuth, async (c) => {
+route('POST /model-trainings/:id/train', requireAuth, async (c, ok) => {
   const read = await readEdits(c)
-  if ('response' in read) return read.response
+  if (read.response) return read.response
   const { lesson, items, edits } = read
   const data = splitItems(items)
   if (!data.practice.length || !data.final.length) return failure(c, 400, 'not-ready', '这一节的测试数据还没出好')
@@ -177,7 +175,7 @@ modelTrainingRoutes.post('/model-trainings/:id/train', requireAuth, async (c) =>
   // 老师那边「训练几次」也失真）。页面上这时「训练」按钮本来就是灰的，这里防绕过页面直接发请求
   const work = await findWork(userId, lesson.id)
   const trainIds = new Set(data.train.map((row) => row.id))
-  if (work?.trainedEdits && editsDiff(cleanEdits(work.trainedEdits, trainIds), edits) === 0) return success(c, await detail(c, lesson))
+  if (work?.trainedEdits && editsDiff(cleanEdits(work.trainedEdits, trainIds), edits) === 0) return ok(await detail(c, lesson))
   const result = runTraining(lesson.labels, data, edits)
   const passed = passes(result.finalCorrect, data.final.length, lesson.threshold)
   const percent = accuracyPercent(result.finalCorrect, data.final.length)
@@ -216,11 +214,11 @@ modelTrainingRoutes.post('/model-trainings/:id/train', requireAuth, async (c) =>
         },
       })
   })
-  return success(c, await detail(c, lesson))
+  return ok(await detail(c, lesson))
 })
 
 /** 老师试做完「重来」：清掉自己这一节的改动和训练记录。学生没有这个按钮，接口也不认学生 */
-modelTrainingRoutes.post('/model-trainings/:id/reset', requireAuth, async (c) => {
+route('POST /model-trainings/:id/reset', requireAuth, async (c, ok) => {
   const user = c.get('user')!
   if (STUDENT_ROLES.includes(user.adminType)) return failure(c, 403, 'forbidden', '学生不能重来')
   const lesson = await findLesson(c)
@@ -229,7 +227,7 @@ modelTrainingRoutes.post('/model-trainings/:id/reset', requireAuth, async (c) =>
     await tx.delete(schema.modelTrainingWork).where(and(eq(schema.modelTrainingWork.userId, user.id), eq(schema.modelTrainingWork.modelTrainingId, lesson.id)))
     await tx.delete(schema.modelTrainingRun).where(and(eq(schema.modelTrainingRun.userId, user.id), eq(schema.modelTrainingRun.modelTrainingId, lesson.id)))
   })
-  return success(c, null)
+  return ok(null)
 })
 
 // ---------------------------------------------------------------- 老师：全班情况
@@ -238,7 +236,7 @@ modelTrainingRoutes.post('/model-trainings/:id/reset', requireAuth, async (c) =>
  * 一个班在这一节上的情况。不指定班：先看训练过的班里人最多的，没人训练过就猜正在上课的班。
  * 「改对 / 改坏」「按数据」都在前端算 —— 口径要随界面调，放前端改起来不用动接口。
  */
-modelTrainingRoutes.get('/model-trainings/:id/progress', requireTeacher, async (c) => {
+route('GET /model-trainings/:id/progress', requireTeacher, async (c, ok) => {
   const lesson = await findLesson(c)
   if (!lesson) return failure(c, 404, 'model-training-not-found', '这一节不存在')
   const users = sql<number>`count(distinct ${schema.modelTrainingWork.userId})::int`
@@ -285,7 +283,7 @@ modelTrainingRoutes.get('/model-trainings/:id/progress', requireTeacher, async (
   const runsOf = new Map(runCounts.map((r) => [r.userId, r.n]))
   const train = items.filter((i) => i.split === 'train')
   const trainIds = new Set(train.map((i) => i.id))
-  return success(c, {
+  return ok({
     className,
     classes,
     labels: lesson.labels,
@@ -303,5 +301,5 @@ modelTrainingRoutes.get('/model-trainings/:id/progress', requireTeacher, async (
         removed: edits.removed,
       }
     }),
-  } satisfies ModelTrainingProgress)
+  })
 })

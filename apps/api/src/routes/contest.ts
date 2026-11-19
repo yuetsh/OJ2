@@ -1,22 +1,13 @@
-import {
-  EXAM_TAGS,
-  isSqlProblem,
-  contestPasswordRequestSchema,
-  STUDENT_ROLES,
-  type Contest,
-  type ContestAccess,
-  type ContestList,
-  type ProblemDetail,
-  type ProblemListItem,
-} from '@oj2/contract'
+import { EXAM_TAGS, isSqlProblem, contestPasswordRequestSchema, STUDENT_ROLES, type Contest, type ProblemListItem } from '@oj2/contract'
 import { and, asc, count, desc, eq, gte, ilike, inArray, lte, sql } from 'drizzle-orm'
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 
-import { optionalAuth, requireAuth } from '../auth/middleware'
+import { optionalAuth, requireAuth, type AppEnv } from '../auth/middleware'
 import { setContestPassword } from '../auth/session'
 import { db, schema } from '../db'
+import { endpoints } from '../endpoint'
 import { astRequirements } from '../judge/ast'
-import { failure, parseBody, success } from '../http'
+import { failure, parseBody } from '../http'
 import {
   canAccessContest,
   checkContestPassword,
@@ -37,6 +28,15 @@ import { queryInteger } from './helpers'
 import { sampleUser } from '../services/users'
 
 export const contestRoutes = new Hono<ContestEnv>()
+const route = endpoints(contestRoutes)
+
+/**
+ * 走过 requireContestAccess 的路由从这里拿已鉴权的比赛。route() 的 handler 拿到的是
+ * Context<AppEnv>（接口表的注册函数只认 AppEnv），中间件放进去的 contest 变量类型上看不见
+ */
+function accessedContest(c: Context<AppEnv>) {
+  return (c as unknown as Context<ContestEnv>).get('contest')!
+}
 
 /** 一次把这批比赛的创建者全查回来，按 userId 建 Map —— 比赛列表按行查会变成 N+1 */
 async function creators(ids: number[]) {
@@ -121,7 +121,7 @@ async function listExtras(rows: (typeof schema.contest.$inferSelect)[], userId: 
   }
 }
 
-contestRoutes.get('/contests', optionalAuth, async (c) => {
+route('GET /contests', optionalAuth, async (c, ok) => {
   const limit = queryInteger(c.req.query('limit'), 10, { min: 1, max: 250 })
   const offset = queryInteger(c.req.query('offset'), 0, { min: 0 })
   const keyword = c.req.query('keyword')?.trim()
@@ -151,7 +151,7 @@ contestRoutes.get('/contests', optionalAuth, async (c) => {
     db.select().from(schema.contest).where(where).orderBy(desc(schema.contest.startTime)).limit(limit).offset(offset),
   ])
   const [byId, extras] = await Promise.all([creators([...new Set(rows.map((row) => row.createdById))]), listExtras(rows, user?.id)])
-  return success(c, {
+  return ok({
     results: rows.map((row) => {
       const mine = extras.mine.get(row.id)
       const total = extras.people.get(row.id) ?? 0
@@ -163,21 +163,21 @@ contestRoutes.get('/contests', optionalAuth, async (c) => {
       } satisfies Contest
     }),
     total: totalRow[0]?.value ?? 0,
-  } satisfies ContestList)
+  })
 })
 
 // optionalAuth 是为了下面那句 findAccessibleContest 认得出「这是出题人自己」——
 // 隐藏的比赛只有他看得到详情，匿名访问照旧当作不存在
-contestRoutes.get('/contests/:id', optionalAuth, async (c) => {
+route('GET /contests/:id', optionalAuth, async (c, ok) => {
   const contest = await findAccessibleContest(c.get('user'), queryInteger(c.req.param('id'), 0, { min: 1 }))
   if (!contest) return failure(c, 404, 'contest-not-found', '比赛不存在')
   const byId = await creators([contest.createdById])
-  return success(c, serializeContest(contest, byId.get(contest.createdById) ?? sampleUser({ id: contest.createdById, username: '' }, null), true))
+  return ok(serializeContest(contest, byId.get(contest.createdById) ?? sampleUser({ id: contest.createdById, username: '' }, null), true))
 })
 
 const CONTEST_PASSWORD_RULE: AttemptRule = { limit: 10, windowSeconds: 10 * 60 }
 
-contestRoutes.post('/contests/:id/access', requireAuth, async (c) => {
+route('POST /contests/:id/access', requireAuth, async (c, ok) => {
   const contest = await findAccessibleContest(c.get('user'), queryInteger(c.req.param('id'), 0, { min: 1 }))
   if (!contest || !contest.password) return failure(c, 404, 'contest-not-found', '比赛不存在')
   const parsed = await parseBody(c, contestPasswordRequestSchema, '请输入比赛密码')
@@ -194,14 +194,14 @@ contestRoutes.post('/contests/:id/access', requireAuth, async (c) => {
     return failure(c, 403, 'wrong-password', '比赛密码不对，或者已经过期了，请重新输入')
   }
   await setContestPassword(c, contest.id, parsed.data.password)
-  return success(c, true)
+  return ok(true)
 })
 
-contestRoutes.get('/contests/:id/access', requireAuth, async (c) => {
+route('GET /contests/:id/access', requireAuth, async (c, ok) => {
   const contest = await findAccessibleContest(c.get('user'), queryInteger(c.req.param('id'), 0, { min: 1 }))
   if (!contest || !contest.password) return failure(c, 404, 'contest-not-found', '比赛不存在')
   const access = await canAccessContest(c, contest, 'details')
-  return success(c, { access: access.ok } satisfies ContestAccess)
+  return ok({ access: access.ok })
 })
 
 /**
@@ -245,8 +245,8 @@ async function contestProblemTags(problemIds: number[]) {
   return map
 }
 
-contestRoutes.get('/contests/:id/problems', optionalAuth, requireContestAccess('problems'), async (c) => {
-  const contest = c.get('contest')!
+route('GET /contests/:id/problems', optionalAuth, requireContestAccess('problems'), async (c, ok) => {
+  const contest = accessedContest(c)
   const rows = await db
     .select({
       problem: schema.problem,
@@ -262,8 +262,7 @@ contestRoutes.get('/contests/:id/problems', optionalAuth, requireContestAccess('
   const tags = await contestProblemTags(rows.map((row) => row.problem.id))
   const allowed = contestDetailsAllowed(c.get('user'), contest)
   const statuses = await contestProblemStatuses(c.get('user')?.id)
-  return success(
-    c,
+  return ok(
     rows.map(
       ({ problem, user, realName }) =>
         ({
@@ -289,8 +288,8 @@ contestRoutes.get('/contests/:id/problems', optionalAuth, requireContestAccess('
   )
 })
 
-contestRoutes.get('/contests/:id/problems/:displayId', optionalAuth, requireContestAccess('problems'), async (c) => {
-  const contest = c.get('contest')!
+route('GET /contests/:id/problems/:displayId', optionalAuth, requireContestAccess('problems'), async (c, ok) => {
+  const contest = accessedContest(c)
   const [row] = await db
     .select({
       problem: schema.problem,
@@ -312,7 +311,7 @@ contestRoutes.get('/contests/:id/problems/:displayId', optionalAuth, requireCont
   const tags = await contestProblemTags([row.problem.id])
   const allowed = contestDetailsAllowed(c.get('user'), contest)
   const statuses = await contestProblemStatuses(c.get('user')?.id)
-  return success(c, {
+  return ok({
     id: row.problem.id,
     _id: row.problem.displayId,
     title: row.problem.title,
@@ -348,18 +347,18 @@ contestRoutes.get('/contests/:id/problems/:displayId', optionalAuth, requireCont
     sqlDisplay: row.problem.sqlDisplay,
     // 代码要求：只给渲染好的文案，规则原文不下发给学生
     astRequirements: astRequirements(row.problem.astRules),
-  } satisfies ProblemDetail)
+  })
 })
 
-contestRoutes.get('/contests/:id/scoreboard', optionalAuth, requireContestAccess('ranks'), async (c) =>
-  success(c, await buildScoreboard(c.get('contest')!, c.get('user'))),
+route('GET /contests/:id/scoreboard', optionalAuth, requireContestAccess('ranks'), async (c, ok) =>
+  ok(await buildScoreboard(accessedContest(c), c.get('user'))),
 )
 
-contestRoutes.get('/contests/:id/class-view', optionalAuth, requireContestAccess('ranks'), async (c) => {
-  const contest = c.get('contest')!
+route('GET /contests/:id/class-view', optionalAuth, requireContestAccess('ranks'), async (c, ok) => {
+  const contest = accessedContest(c)
   const user = c.get('user')
   if (!user || !isContestTeacher(user, contest)) {
     return failure(c, 403, 'teacher-only', '只有老师能看全班情况')
   }
-  return success(c, await buildClassView(contest, user))
+  return ok(await buildClassView(contest, user))
 })
