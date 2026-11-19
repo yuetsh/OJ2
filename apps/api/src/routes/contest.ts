@@ -1,8 +1,8 @@
 import { EXAM_TAGS, isSqlProblem, contestPasswordRequestSchema, STUDENT_ROLES, type Contest, type ProblemListItem } from '@oj2/contract'
 import { and, asc, count, desc, eq, gte, ilike, inArray, lte, sql } from 'drizzle-orm'
-import { Hono, type Context } from 'hono'
+import { Hono } from 'hono'
 
-import { optionalAuth, requireAuth, type AppEnv } from '../auth/middleware'
+import { optionalAuth, requireAuth } from '../auth/middleware'
 import { setContestPassword } from '../auth/session'
 import { db, schema } from '../db'
 import { endpoints } from '../endpoint'
@@ -29,14 +29,6 @@ import { sampleUser } from '../services/users'
 
 export const contestRoutes = new Hono<ContestEnv>()
 const route = endpoints(contestRoutes)
-
-/**
- * 走过 requireContestAccess 的路由从这里拿已鉴权的比赛。route() 的 handler 拿到的是
- * Context<AppEnv>（接口表的注册函数只认 AppEnv），中间件放进去的 contest 变量类型上看不见
- */
-function accessedContest(c: Context<AppEnv>) {
-  return (c as unknown as Context<ContestEnv>).get('contest')!
-}
 
 /** 一次把这批比赛的创建者全查回来，按 userId 建 Map —— 比赛列表按行查会变成 N+1 */
 async function creators(ids: number[]) {
@@ -246,7 +238,7 @@ async function contestProblemTags(problemIds: number[]) {
 }
 
 route('GET /contests/:id/problems', optionalAuth, requireContestAccess('problems'), async (c, ok) => {
-  const contest = accessedContest(c)
+  const contest = c.get('contest')!
   const rows = await db
     .select({
       problem: schema.problem,
@@ -289,7 +281,7 @@ route('GET /contests/:id/problems', optionalAuth, requireContestAccess('problems
 })
 
 route('GET /contests/:id/problems/:displayId', optionalAuth, requireContestAccess('problems'), async (c, ok) => {
-  const contest = accessedContest(c)
+  const contest = c.get('contest')!
   const [row] = await db
     .select({
       problem: schema.problem,
@@ -350,12 +342,10 @@ route('GET /contests/:id/problems/:displayId', optionalAuth, requireContestAcces
   })
 })
 
-route('GET /contests/:id/scoreboard', optionalAuth, requireContestAccess('ranks'), async (c, ok) =>
-  ok(await buildScoreboard(accessedContest(c), c.get('user'))),
-)
+route('GET /contests/:id/scoreboard', optionalAuth, requireContestAccess('ranks'), async (c, ok) => ok(await buildScoreboard(c.get('contest')!, c.get('user'))))
 
 route('GET /contests/:id/class-view', optionalAuth, requireContestAccess('ranks'), async (c, ok) => {
-  const contest = accessedContest(c)
+  const contest = c.get('contest')!
   const user = c.get('user')
   if (!user || !isContestTeacher(user, contest)) {
     return failure(c, 403, 'teacher-only', '只有老师能看全班情况')

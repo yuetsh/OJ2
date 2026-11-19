@@ -31,8 +31,8 @@ type RoutePath<K extends EndpointKey, P extends Prefix> = EndpointPath<K> extend
 
 type Reply<K extends EndpointKey> = EndpointResponse<K> extends RawResponse ? Response : Ok<EndpointResponse<K>> | Failure
 
-type Handler<K extends EndpointKey, P extends Prefix> = (
-  c: Context<AppEnv, RoutePath<K, P>>,
+type Handler<E extends AppEnv, K extends EndpointKey, P extends Prefix> = (
+  c: Context<E, RoutePath<K, P>>,
   ok: (data: EndpointResponse<K>, status?: 200 | 201) => Ok<EndpointResponse<K>>,
 ) => Reply<K> | Promise<Reply<K>>
 
@@ -42,16 +42,22 @@ function splitKey(key: string) {
   return { method: key.slice(0, space), path: key.slice(space + 1) }
 }
 
-export function endpoints<P extends Prefix = ''>(router: Hono<AppEnv>, prefix: P = '' as P) {
-  return function route<K extends KeyUnder<P>>(key: K, ...handlers: [...MiddlewareHandler<AppEnv>[], Handler<K, P>]) {
+/**
+ * E 跟着路由器走：比赛那几个路由器是 Hono<ContestEnv>，requireContestAccess 放进去的 contest
+ * 在 handler 里 `c.get('contest')` 直接拿得到。中间件既可以是这个路由器自己的，也可以是通用的
+ * （requireAuth 这些是 MiddlewareHandler<AppEnv>）
+ */
+export function endpoints<E extends AppEnv = AppEnv, P extends Prefix = ''>(router: Hono<E>, prefix: P = '' as P) {
+  type Middleware = MiddlewareHandler<E> | MiddlewareHandler<AppEnv>
+  return function route<K extends KeyUnder<P>>(key: K, ...handlers: [...Middleware[], Handler<E, K, P>]) {
     const { method, path } = splitKey(key)
     if (!path.startsWith(prefix)) throw new Error(`${key} 不在 ${prefix} 底下`)
-    const middlewares = handlers.slice(0, -1) as MiddlewareHandler<AppEnv>[]
-    const handler = handlers[handlers.length - 1] as Handler<K, P>
-    const final: MiddlewareHandler<AppEnv> = async (c) =>
-      handler(c as Context<AppEnv, RoutePath<K, P>>, (data, status = 200) => c.json({ data }, status) as unknown as Ok<EndpointResponse<K>>)
+    const middlewares = handlers.slice(0, -1) as MiddlewareHandler<E>[]
+    const handler = handlers[handlers.length - 1] as Handler<E, K, P>
+    const final: MiddlewareHandler<E> = async (c) =>
+      handler(c as Context<E, RoutePath<K, P>>, (data, status = 200) => c.json({ data }, status) as unknown as Ok<EndpointResponse<K>>)
     // Hono 的 on() 重载按处理器个数展开，展开数组对不上任何一条；运行时就是 (方法, 路径, ...处理器)
-    const on = router.on.bind(router) as unknown as (method: string, path: string, ...handlers: MiddlewareHandler<AppEnv>[]) => void
+    const on = router.on.bind(router) as unknown as (method: string, path: string, ...handlers: MiddlewareHandler<E>[]) => void
     on(method, path.slice(prefix.length) || '/', ...middlewares, final)
   }
 }
