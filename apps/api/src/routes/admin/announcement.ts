@@ -1,4 +1,4 @@
-import { createAnnouncementRequestSchema, updateAnnouncementRequestSchema, type AdminAnnouncement } from '@oj2/contract'
+import { createAnnouncementRequestSchema, updateAnnouncementRequestSchema, type AdminAnnouncement, type AdminAnnouncementListItem } from '@oj2/contract'
 import { count, desc, eq } from 'drizzle-orm'
 import { Hono } from 'hono'
 
@@ -47,7 +47,14 @@ route('GET /admin/announcements', requireSuperAdmin, async (c, ok) => {
     db.select({ value: count() }).from(schema.announcement),
     db
       .select({
-        announcement: schema.announcement,
+        // 不查 content：正文是 8MB 上限的富文本，列表页只显示标题
+        id: schema.announcement.id,
+        title: schema.announcement.title,
+        tag: schema.announcement.tag,
+        visible: schema.announcement.visible,
+        top: schema.announcement.top,
+        createTime: schema.announcement.createTime,
+        lastUpdateTime: schema.announcement.lastUpdateTime,
         user: schema.user,
         realName: schema.userProfile.realName,
       })
@@ -60,8 +67,20 @@ route('GET /admin/announcements', requireSuperAdmin, async (c, ok) => {
       .offset(offset),
   ])
   return ok({
-    // 列表 schema omit 掉了 content，Zod 会 strip 掉多出来的键，这里不必手工再挑一遍
-    results: rows.map(serialize),
+    // 原来这里靠 Zod 的 parse 剥掉 content；出参改成 satisfies 之后没人剥了，列表把每条全文都发了下去
+    results: rows.map(
+      (row) =>
+        ({
+          id: row.id,
+          title: row.title,
+          tag: row.tag,
+          visible: row.visible,
+          top: row.top,
+          createdBy: sampleUser(row.user, row.realName),
+          createTime: row.createTime,
+          lastUpdateTime: row.lastUpdateTime,
+        }) satisfies AdminAnnouncementListItem,
+    ),
     total: totalRows[0]?.value ?? 0,
   })
 })
