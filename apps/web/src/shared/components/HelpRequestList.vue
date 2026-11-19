@@ -4,7 +4,7 @@ import { errorKind } from 'utils/errorKind'
 import { useBreakpoints } from 'shared/composables/breakpoints'
 import { useTeacherHelp } from 'shared/composables/teacherHelp'
 import { useCollabStore } from 'shared/store/collab'
-import type { CollabRequestItem } from 'shared/composables/websocket'
+import type { CollabRequestItem } from '@oj2/contract'
 import { SubmissionStatus } from 'utils/constants'
 import UserName from './UserName.vue'
 

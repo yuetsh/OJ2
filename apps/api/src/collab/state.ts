@@ -6,32 +6,15 @@
  * 所以内存态够用，不需要 Redis 同步。进程重启丢掉全部状态，两端重连后回到干净状态。
  */
 
+import { COLLAB_LANGUAGES, type CollabLanguage, type CollabLatest } from '@oj2/contract'
+
 export type CollabSocket = Bun.ServerWebSocket<import('../websocket').SubmissionSocketData>
-
-/**
- * 协作支持的语言。和前端 utils/types.ts 里的 LANGUAGE 对齐，去掉 Flowchart ——
- * 流程图题没有代码编辑器，求助入口本身就是隐藏的。
- */
-export const COLLAB_LANGUAGES = ['C', 'C++', 'Python', 'Java', 'JavaScript', 'Golang', 'SQL'] as const
-
-export type CollabLanguage = (typeof COLLAB_LANGUAGES)[number]
 
 /**
  * 认不出来的一律当 C。
  */
 export function normalizeCollabLanguage(value: unknown): CollabLanguage {
   return (COLLAB_LANGUAGES as readonly string[]).includes(value as string) ? (value as CollabLanguage) : 'C'
-}
-
-/**
- * 学生这道题最后一次代码提交，老师的举手面板按它写错法（和课堂任务的格子同一份形状，
- * 前端用同一个 errorKind 归类）。只带归类要用的几样，不带代码
- */
-export interface CollabLatest {
-  submissionId: string
-  result: number
-  runtimeError?: unknown
-  sampleCheck?: unknown
 }
 
 export interface HelpRequest {

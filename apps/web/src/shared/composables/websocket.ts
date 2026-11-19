@@ -1,4 +1,14 @@
-import { WS_AUTH_PROTOCOL, type LessonUpdate } from '@oj2/contract'
+import {
+  WS_AUTH_PROTOCOL,
+  type CollabClientFrame,
+  type CollabFrame,
+  type ConfigChannelFrame,
+  type SessionRevokedReason,
+  type SubmissionChannelFrame,
+  type SubmissionSubscribe,
+  type WsPing,
+  type WsProtocolFrame,
+} from '@oj2/contract'
 import { createDiscreteApi } from 'naive-ui'
 import { ref, getCurrentScope, onScopeDispose, type Ref } from 'vue'
 
@@ -7,9 +17,6 @@ import { useUserStore } from 'shared/store/user'
 import { getAccessToken } from 'utils/auth'
 import { STORAGE_KEY } from 'utils/constants'
 import storage from 'utils/storage'
-import type { TaskBoardCell } from 'utils/types'
-
-type BoardLatest = NonNullable<TaskBoardCell['latest']>
 
 // 全站唯一一处，脱离 n-message-provider 也能弹 —— 强制登出跟当前挂着哪个组件无关。
 // utils/api.ts 里也是这么做的
@@ -22,7 +29,7 @@ const { message: toast } = createDiscreteApi(['message'])
  * 表现刻意和 utils/api.ts 里 account-disabled / login-required 两支保持一致 ——
  * 同一件事从 HTTP 和 WebSocket 两条路进来，学生看到的结果不该有两个样子。
  */
-function handleForceLogout(reason: string) {
+function handleForceLogout(reason: SessionRevokedReason) {
   const userStore = useUserStore()
   // 配置通道和提交通道可能同时挂着，两条都会收到这一帧。第一次就把登录态清了，
   // 第二次在这里掉头，免得弹两遍
@@ -42,12 +49,9 @@ function handleForceLogout(reason: string) {
  */
 export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error'
 
-/**
- * WebSocket 消息类型
- */
+/** 服务端推来的一帧。每条通道具体有哪几种见契约 realtime.ts */
 export interface WebSocketMessage {
   type: string
-  [key: string]: any
 }
 
 /**
@@ -79,7 +83,11 @@ export type MessageHandler<T extends WebSocketMessage = WebSocketMessage> = (dat
  * WebSocket 基础连接管理类
  * 提供连接、重连、心跳等通用功能
  */
-export class BaseWebSocket<T extends WebSocketMessage = WebSocketMessage> {
+/** 基类自己会发的两种：心跳、认领一条提交 */
+type BaseClientFrame = WsPing | SubmissionSubscribe
+
+/** T 是收的帧，C 是这条通道上业务方要发的帧 */
+export class BaseWebSocket<T extends WebSocketMessage = WebSocketMessage, C = never> {
   protected ws: WebSocket | null = null
   protected url: string
   protected handlers: Set<MessageHandler<T>> = new Set()
@@ -162,7 +170,7 @@ export class BaseWebSocket<T extends WebSocketMessage = WebSocketMessage> {
         }
 
         try {
-          const data = JSON.parse(event.data) as T
+          const data = JSON.parse(event.data) as T | WsProtocolFrame
 
           // 处理心跳响应
           if (data.type === 'pong') {
@@ -175,12 +183,12 @@ export class BaseWebSocket<T extends WebSocketMessage = WebSocketMessage> {
             // 必须主动断，否则服务端断开后这条连接会照常自动重连，然后一路 401
             // 撞到退避上限 —— 正是这条机制要消掉的浪费
             this.disconnect()
-            handleForceLogout(String(data.reason ?? ''))
+            handleForceLogout((data as WsProtocolFrame & { type: 'force_logout' }).reason)
             return
           }
 
           // 调用消息处理钩子
-          this.onMessage(data)
+          this.onMessage(data as T)
         } catch (error) {
           console.error('[WebSocket] 解析消息失败:', error)
         }
@@ -319,7 +327,7 @@ export class BaseWebSocket<T extends WebSocketMessage = WebSocketMessage> {
   /**
    * 发送消息
    */
-  send(data: any) {
+  send(data: C | BaseClientFrame) {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(data))
       return true
@@ -462,17 +470,6 @@ export class BaseWebSocket<T extends WebSocketMessage = WebSocketMessage> {
 }
 
 /**
- * 提交状态更新的数据类型
- */
-export interface SubmissionUpdate extends WebSocketMessage {
-  type: 'submission_update'
-  submissionId: string
-  result: number
-  status: 'pending' | 'judging' | 'finished' | 'error'
-  score?: number
-}
-
-/**
  * 三条通道共用的 composable。
  *
  * 原来每条通道各有一个空壳子类（只在构造函数里拼 URL）加一个三十行的 composable，
@@ -512,57 +509,18 @@ function useChannel<T extends WebSocketMessage>(path: string, handler?: MessageH
   }
 }
 
-/**
- * 提交状态更新的数据类型
- */
-export interface SubmissionUpdate extends WebSocketMessage {
-  type: 'submission_update'
-  submissionId: string
-  result: number
-  status: 'pending' | 'judging' | 'finished' | 'error'
-  score?: number
-}
-
 /** 判题进度。subscribe(submissionId) 认领，断线重连会自动补订阅 */
-export function useSubmissionWebSocket(handler?: MessageHandler<SubmissionUpdate>) {
-  return useChannel<SubmissionUpdate>('/ws/submissions', handler)
-}
-
-/**
- * 流程图评分更新消息类型
- */
-export interface FlowchartEvaluationUpdate extends WebSocketMessage {
-  type: 'flowchart_evaluation_completed' | 'flowchart_evaluation_failed' | 'flowchart_evaluation_update'
-  submissionId: string
-  score?: number
-  grade?: string
-  feedback?: string
-  suggestions?: string
-  criteriaDetails?: any
-  error?: string
+export function useSubmissionWebSocket(handler?: MessageHandler<SubmissionChannelFrame>) {
+  return useChannel<SubmissionChannelFrame>('/ws/submissions', handler)
 }
 
 /**
  * 流程图评分进度。和判题走的是**同一条** `/ws/submissions` ——
  * 服务端按 submissionId 分辨是代码提交还是流程图，这里只是换一套消息类型。
  */
-export function useFlowchartWebSocket(handler?: MessageHandler<FlowchartEvaluationUpdate>) {
-  return useChannel<FlowchartEvaluationUpdate>('/ws/submissions', handler)
+export function useFlowchartWebSocket(handler?: MessageHandler<SubmissionChannelFrame>) {
+  return useChannel<SubmissionChannelFrame>('/ws/submissions', handler)
 }
-
-/**
- * 配置更新消息类型
- */
-export interface ConfigUpdate extends WebSocketMessage {
-  type: 'config_update'
-  key: string
-  value: any
-}
-
-/**
- * 这条通道上还有一种按班推的：老师改了这节课的题（学生才收得到，见契约 lessonUpdateSchema）
- */
-export type ConfigChannelMessage = ConfigUpdate | LessonUpdate
 
 /**
  * 站点配置广播。这条通道是**单向**的：只收后端广播。服务端的消息处理只认
@@ -570,39 +528,15 @@ export type ConfigChannelMessage = ConfigUpdate | LessonUpdate
  * 别拿返回值里的 subscribe 往这条通道上发东西。配置变更走 POST /admin/website，
  * 由后端广播给所有人。
  */
-export function useConfigWebSocket(handler?: MessageHandler<ConfigChannelMessage>) {
-  return useChannel<ConfigChannelMessage>('/ws/config', handler)
-}
-
-export interface CollabRequestItem {
-  studentId: number
-  studentName: string
-  className: string | null
-  problemId: string
-  problemTitle: string
-  /** 他这道题最后一次代码提交（和任务页格子的 latest 同形），面板按它写错法；没交过为 null */
-  latest: BoardLatest | null
-  createdAt: number
-  status: 'pending' | 'active'
-  teacherName: string | null
-}
-
-export interface CollabMessage extends WebSocketMessage {
-  type:
-    | 'requests'
-    | 'help_status'
-    | 'room_open'
-    // 协作期间学生换了语言，只发给教师端
-    | 'room_language'
-    | 'room_closed'
-    | 'error'
+export function useConfigWebSocket(handler?: MessageHandler<ConfigChannelFrame>) {
+  return useChannel<ConfigChannelFrame>('/ws/config', handler)
 }
 
 /**
  * 课堂求助 / 协作通道。和另外两条的区别是它**双向**且**收发二进制** ——
  * 控制面是 JSON，Yjs 的 update / awareness 走 sendRaw 与 onBinary。
  */
-export class CollabWebSocket extends BaseWebSocket<CollabMessage> {
+export class CollabWebSocket extends BaseWebSocket<CollabFrame, CollabClientFrame> {
   private binaryHandler: ((data: ArrayBuffer) => void) | null = null
   private connectHandler: (() => void) | null = null
   /**

@@ -1,18 +1,17 @@
 import { createDiscreteApi } from 'naive-ui'
 import { defineStore } from 'pinia'
 import { errorCode } from 'utils/api'
-import { isFlowchartPass, type FlowchartScores, type FlowchartSubmission } from '@oj2/contract'
+import { isFlowchartPass, type FlowchartScores, type FlowchartSubmission, type SubmissionChannelFrame } from '@oj2/contract'
 import { parseDoc, signature, toMermaid, type FlowDoc, type FlowHighlight } from 'shared/components/FlowchartEditor/model'
 import { compressToBase64, decompressFromBase64 } from 'utils/functions'
 import { getFlowchartScores, getFlowchartSubmission, submitFlowchart } from 'oj/api'
 import { useProblemStore } from 'oj/store/problem'
 import { useSubmissionStore } from 'oj/store/submission'
-import { useFlowchartWebSocket, type FlowchartEvaluationUpdate } from 'shared/composables/websocket'
+import { useFlowchartWebSocket } from 'shared/composables/websocket'
 import { useFallbackPoll } from 'shared/composables/fallbackPoll'
 import { useMyFlowchartStore } from 'shared/store/myFlowchart'
 import { useUserStore } from 'shared/store/user'
 import { useAchievementStore } from 'shared/store/achievement'
-import type { QueuedAchievement } from 'utils/types'
 
 // store 里没有组件上下文，useMessage() 拿不到，和 utils/api.ts 一样用独立的一份
 const { message } = createDiscreteApi(['message'])
@@ -200,15 +199,16 @@ export const useFlowchartStore = defineStore('flowchart', () => {
     })
   }
 
-  const handleWebSocketMessage = (data: FlowchartEvaluationUpdate) => {
+  const handleWebSocketMessage = (data: SubmissionChannelFrame) => {
     // 流程图画到 A/S 算完成之后，后端会在同一条用户通道上推专题徽章、成就（flowchart/run.ts 的
     // recordSolvedAndNotify）。原来这里只认评分那两种，交代码的监视器又不一定开着，要等下次
     // 换路由拉 pending 才弹。队列按 id 去重，两条连接各收一遍也只弹一次
-    const frame = data as unknown as { type: string; achievements?: QueuedAchievement[] }
-    if (frame.type === 'achievement_unlocked') {
-      useAchievementStore().enqueue(frame.achievements ?? [])
+    if (data.type === 'achievement_unlocked') {
+      useAchievementStore().enqueue(data.achievements)
       return
     }
+    // 同一条连接上交代码的判题进度归 useSubmissionMonitor 管
+    if (data.type === 'submission_update' || data.type === 'error') return
     // 订阅后服务端立刻回一帧当前状态（还在评也回 evaluation_update）：WebSocket 是通的
     if (monitoringId && data.submissionId === monitoringId) fallback.confirm()
     if (data.type === 'flowchart_evaluation_completed') {

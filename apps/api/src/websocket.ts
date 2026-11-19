@@ -1,4 +1,12 @@
-import { STUDENT_ROLES, submissionUpdateSchema, type FlowchartUpdate } from '@oj2/contract'
+import {
+  STUDENT_ROLES,
+  submissionUpdateSchema,
+  type ConfigChannelFrame,
+  type FlowchartUpdate,
+  type SessionRevokedReason,
+  type SubmissionChannelFrame,
+  type WsProtocolFrame,
+} from '@oj2/contract'
 import { and, eq, inArray } from 'drizzle-orm'
 
 import { touchSession } from './auth/session'
@@ -145,9 +153,9 @@ const FORCE_LOGOUT_CLOSE_DELAY = 100
  * 之所以先发一帧再断：只断连接的话前端只看到一次普通掉线，会照常重连，页面上
  * 还显示着登录态；收到 force_logout 才知道要清掉身份、弹登录框或者提示被禁用。
  */
-function forceLogout(targets: Bun.ServerWebSocket<SubmissionSocketData>[], reason: string) {
+function forceLogout(targets: Bun.ServerWebSocket<SubmissionSocketData>[], reason: SessionRevokedReason) {
   if (targets.length === 0) return
-  const frame = JSON.stringify({ type: 'force_logout', reason })
+  const frame = JSON.stringify({ type: 'force_logout', reason } satisfies WsProtocolFrame)
   for (const ws of targets) ws.send(frame)
   setTimeout(() => {
     for (const ws of targets) ws.close(1008, 'Session ended')
@@ -217,6 +225,11 @@ export function startSessionSweep() {
   return timer
 }
 
+/** 发一帧 JSON。帧的形状在契约 realtime.ts；collab 通道有自己的 send（collab/handler.ts） */
+function sendFrame(ws: Bun.ServerWebSocket<SubmissionSocketData>, frame: SubmissionChannelFrame | ConfigChannelFrame | WsProtocolFrame) {
+  ws.send(JSON.stringify(frame))
+}
+
 /** 学生的 config 通道额外挂的班级 topic；老师、没分班的没有 */
 function classTopicOf(ws: Bun.ServerWebSocket<SubmissionSocketData>) {
   const { className, adminType } = ws.data
@@ -261,7 +274,7 @@ export function submissionWebSocketHandler(): Bun.WebSocketHandler<SubmissionSoc
         }
         handleCollabMessage(ws, message).catch((error) => {
           console.error('Failed to handle collab message', error)
-          ws.send(JSON.stringify({ type: 'error', message: 'Internal error' }))
+          sendFrame(ws, { type: 'error', message: 'Internal error' })
         })
         return
       }
@@ -274,7 +287,7 @@ export function submissionWebSocketHandler(): Bun.WebSocketHandler<SubmissionSoc
       // 都接住了，只有这里漏了）
       handleMessage(ws, String(message)).catch((error) => {
         console.error('Failed to handle websocket message', error)
-        ws.send(JSON.stringify({ type: 'error', message: 'Internal error' }))
+        sendFrame(ws, { type: 'error', message: 'Internal error' })
       })
     },
     close(ws) {
@@ -300,7 +313,7 @@ async function handleMessage(ws: Bun.ServerWebSocket<SubmissionSocketData>, raw:
   try {
     message = JSON.parse(raw) as typeof message
   } catch {
-    ws.send(JSON.stringify({ type: 'error', message: 'Invalid JSON' }))
+    sendFrame(ws, { type: 'error', message: 'Invalid JSON' })
     return
   }
 
@@ -309,11 +322,11 @@ async function handleMessage(ws: Bun.ServerWebSocket<SubmissionSocketData>, raw:
   // 禁用用户不会因此漏网：往用户 topic 推之前 bridgeSubmissionEvents 会查一次，
   // 而 subscribe 这条真正读数据的路径下面照样查。
   if (message.type === 'ping') {
-    ws.send(JSON.stringify({ type: 'pong', timestamp: message.timestamp }))
+    sendFrame(ws, { type: 'pong', timestamp: message.timestamp })
     return
   }
   if (message.type !== 'subscribe' || typeof message.submissionId !== 'string') {
-    ws.send(JSON.stringify({ type: 'error', message: 'Invalid message' }))
+    sendFrame(ws, { type: 'error', message: 'Invalid message' })
     return
   }
 
@@ -356,7 +369,7 @@ async function handleMessage(ws: Bun.ServerWebSocket<SubmissionSocketData>, raw:
       .where(and(eq(schema.flowchartSubmission.id, message.submissionId), eq(schema.flowchartSubmission.userId, ws.data.userId)))
       .limit(1)
     if (!flowchart) {
-      ws.send(JSON.stringify({ type: 'error', message: 'Submission not found' }))
+      sendFrame(ws, { type: 'error', message: 'Submission not found' })
       return
     }
     const replay =
@@ -376,7 +389,7 @@ async function handleMessage(ws: Bun.ServerWebSocket<SubmissionSocketData>, raw:
               type: 'flowchart_evaluation_update' as const,
               submissionId: flowchart.id,
             }
-    ws.send(JSON.stringify(replay satisfies FlowchartUpdate))
+    sendFrame(ws, replay satisfies FlowchartUpdate)
     return
   }
 
@@ -396,7 +409,7 @@ async function handleMessage(ws: Bun.ServerWebSocket<SubmissionSocketData>, raw:
     status,
     score: statistics.score,
   })
-  if (parsed.success) ws.send(JSON.stringify(parsed.data))
+  if (parsed.success) sendFrame(ws, parsed.data)
 }
 
 export async function bridgeSubmissionEvents(server: Bun.Server<SubmissionSocketData>) {

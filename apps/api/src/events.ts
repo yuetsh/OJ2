@@ -1,4 +1,4 @@
-import type { FlowchartUpdate, LessonUpdate } from '@oj2/contract'
+import type { AchievementNotification, AchievementUnlocked, ConfigUpdate, FlowchartUpdate, LessonUpdate, SessionRevokedReason } from '@oj2/contract'
 
 import { redis } from './redis'
 
@@ -13,7 +13,7 @@ export const configUpdateChannel = 'config:updates'
 export const configTopic = 'events:config'
 
 export async function publishConfigUpdate(key: string, value: unknown) {
-  await redis.publish(configUpdateChannel, JSON.stringify({ type: 'config_update', key, value }))
+  await redis.publish(configUpdateChannel, JSON.stringify({ type: 'config_update', key, value } satisfies ConfigUpdate))
 }
 
 /**
@@ -26,8 +26,6 @@ export async function publishConfigUpdate(key: string, value: unknown) {
  *   不动 Redis 里的会话，WebSocket 那边要等最多 60 秒的巡检才发现，靠这条立刻通知。
  */
 export const sessionRevokedChannel = 'session:revoked'
-
-export type SessionRevokedReason = 'session-ended' | 'account-disabled'
 
 export interface SessionRevoked {
   sid?: string
@@ -76,18 +74,7 @@ export function parseClassEvent(raw: string): { className: string; data: LessonU
 
 interface UserEvent {
   userId: number
-  data: FlowchartUpdate | Record<string, unknown>
-}
-
-interface AchievementNotification {
-  id: number
-  name: string
-  description: string
-  icon: string
-  rarity: string
-  /** 成就的指标（前台拿它认出「小鲸鱼」那一组，让她说一句）；专题奖章没有 */
-  metric?: string
-  kind: 'achievement' | 'badge'
+  data: FlowchartUpdate | AchievementUnlocked
 }
 
 export function userEventTopic(userId: number) {
@@ -104,7 +91,7 @@ export async function publishAchievementNotification(userId: number, achievement
     userEventChannel,
     JSON.stringify({
       userId,
-      data: { type: 'achievement_unlocked', achievements },
+      data: { type: 'achievement_unlocked', achievements } satisfies AchievementUnlocked,
     }),
   )
 }

@@ -1,4 +1,5 @@
-import { CollabWebSocket, type CollabMessage, type CollabRequestItem } from 'shared/composables/websocket'
+import type { CollabFrame, CollabRequestItem, CollabRoomClosed } from '@oj2/contract'
+import { CollabWebSocket } from 'shared/composables/websocket'
 import { useUserStore } from 'shared/store/user'
 import type { LANGUAGE } from 'utils/types'
 
@@ -90,7 +91,7 @@ export const useCollabStore = defineStore('collab', () => {
    * 自己干的是 `done` / `self_left`，对面才是 `peer_left` / `peer_offline`。
    * 所以这里既要看 reason 也要看角色。
    */
-  function closedNotice(reason: unknown, closed: RoomInfo | null) {
+  function closedNotice(reason: CollabRoomClosed['reason'], closed: RoomInfo | null) {
     const teacher = userStore.isTeacherOrAbove
     const peek = closed?.mode === 'peek'
     // 学生那边：老师点了「帮完了 / 看完了」，或者老师主动看完走开了
@@ -113,18 +114,18 @@ export const useCollabStore = defineStore('collab', () => {
     }
   }
 
-  const handleMessage = (data: CollabMessage) => {
+  const handleMessage = (data: CollabFrame) => {
     switch (data.type) {
       case 'requests':
-        requests.value = (data.list ?? []) as CollabRequestItem[]
+        requests.value = data.list
         return
       case 'help_status':
         if (data.status === 'pending') {
           helpStatus.value = 'pending'
-          queueAhead.value = Number(data.queueAhead ?? 0)
+          queueAhead.value = data.queueAhead
         } else if (data.status === 'active') {
           helpStatus.value = 'active'
-          teacherName.value = String(data.teacherName ?? '')
+          teacherName.value = data.teacherName
         } else if (data.status === 'cancelled') {
           helpStatus.value = 'idle'
           setNotice('老师已取消你的求助')
@@ -134,23 +135,25 @@ export const useCollabStore = defineStore('collab', () => {
         } else if (data.status === 'dismissed') {
           // 同一道题好几个人举手，老师全班讲完了，一次放下
           helpStatus.value = 'idle'
-          setNotice(`${String(data.teacherName ?? '老师')} 讲了 ${String(data.problemId ?? '这道题')}，还不会就再举手`)
+          setNotice(`${data.teacherName || '老师'} 讲了 ${data.problemId || '这道题'}，还不会就再举手`)
         }
         return
-      case 'room_open':
+      case 'room_open': {
+        const peer = data.peer
         room.value = {
-          mode: data.mode === 'peek' ? 'peek' : 'help',
-          peerName: String(data.peer?.name ?? ''),
-          peerRole: data.peer?.role === 'teacher' ? 'teacher' : 'student',
-          peerId: typeof data.peer?.id === 'number' ? data.peer.id : null,
-          peerClassName: typeof data.peer?.className === 'string' ? data.peer.className : null,
-          problemId: String(data.problemId ?? ''),
-          language: (data.language as LANGUAGE) ?? 'C',
+          mode: data.mode,
+          peerName: peer.name,
+          peerRole: peer.role,
+          peerId: peer.role === 'student' ? peer.id : null,
+          peerClassName: peer.role === 'student' ? peer.className : null,
+          problemId: data.problemId,
+          language: data.language,
         }
         return
+      }
       case 'room_language':
         // 学生在协作期间切了语言。只有教师端收得到这条
-        if (room.value) room.value.language = (data.language as LANGUAGE) ?? 'C'
+        if (room.value) room.value.language = data.language
         return
       case 'room_closed':
         // 不管 reason 一律先归位到 idle：学生这一侧的 socket 发送失败时，
@@ -169,7 +172,7 @@ export const useCollabStore = defineStore('collab', () => {
         }
         return
       case 'error':
-        setNotice(String(data.message ?? ''))
+        setNotice(data.message)
         return
     }
   }

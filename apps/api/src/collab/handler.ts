@@ -2,7 +2,17 @@ import { and, desc, eq, isNull, sql } from 'drizzle-orm'
 
 import { touchSession } from '../auth/session'
 import { db, schema } from '../db'
-import { type StatisticInfo, TEACHER_ROLES, toAdminType } from '@oj2/contract'
+import {
+  type CollabFrame,
+  type CollabLatest,
+  type CollabPeer,
+  type CollabRequestItem,
+  type CollabRequests,
+  type StatisticInfo,
+  TEACHER_ROLES,
+  toAdminType,
+  type WsProtocolFrame,
+} from '@oj2/contract'
 
 import {
   addRequest,
@@ -22,7 +32,6 @@ import {
   roomOf,
   setPresence,
   teacherSockets,
-  type CollabLatest,
   type CollabSocket,
   type HelpRequest,
   type Room,
@@ -39,7 +48,7 @@ function isTeacher(ws: CollabSocket) {
 }
 
 /** 推给老师的列表条目。不含 socket，也不含任何代码内容 */
-function serializeRequest(request: HelpRequest) {
+function serializeRequest(request: HelpRequest): CollabRequestItem {
   return {
     studentId: request.studentId,
     studentName: request.studentName,
@@ -62,9 +71,7 @@ function serializeRequest(request: HelpRequest) {
 function broadcastQueuePositions() {
   for (const request of listRequests()) {
     if (request.status !== 'pending') continue
-    sendHelpStatus(request.socket, 'pending', {
-      queueAhead: queueAheadOf(request.studentId),
-    })
+    send(request.socket, { type: 'help_status', status: 'pending', queueAhead: queueAheadOf(request.studentId) })
   }
 }
 
@@ -78,32 +85,31 @@ export function broadcastRequests() {
   const payload = JSON.stringify({
     type: 'requests',
     list: listRequests().map(serializeRequest),
-  })
+  } satisfies CollabRequests)
   for (const ws of teacherSockets()) ws.send(payload)
   broadcastQueuePositions()
 }
 
-function sendHelpStatus(ws: CollabSocket, status: 'pending' | 'active' | 'cancelled' | 'no_teacher' | 'dismissed', extra: Record<string, unknown> = {}) {
-  ws.send(JSON.stringify({ type: 'help_status', status, ...extra }))
+/** 发一帧控制消息。帧的形状在契约 realtime.ts，二进制（Yjs）不走这里 */
+function send(ws: CollabSocket, frame: CollabFrame | WsProtocolFrame) {
+  ws.send(JSON.stringify(frame))
 }
 
 export function handleCollabOpen(ws: CollabSocket) {
   if (isTeacher(ws)) {
     addTeacher(ws)
     // 新上线的老师要立刻看到当前队列，不能等下一次变更
-    ws.send(
-      JSON.stringify({
-        type: 'requests',
-        list: listRequests().map(serializeRequest),
-      }),
-    )
+    send(ws, {
+      type: 'requests',
+      list: listRequests().map(serializeRequest),
+    })
     return
   }
 
   // 学生（重）连：如果这个账号名下已经有一条请求（掉线重连回来，或者干脆是
   // 同账号第二个标签页），把它迁移到这条新连接上，并把当前状态补发回去 ——
   // 前端 onConnected 时会先把本地状态清空等着这条补发，不发的话就永远卡在
-  // idle；不迁移 socket 归属的话，sendHelpStatus/accept 等后续推送会发到一条
+  // idle；不迁移 socket 归属的话，help_status / accept 等后续推送会发到一条
   // 已经不用的旧连接上，新连接（新标签页）什么都收不到
   const request = getRequest(ws.data.userId)
   if (!request) return
@@ -130,7 +136,7 @@ export function handleCollabOpen(ws: CollabSocket) {
     closeRoom(room.studentId)
     room.studentSocket.data.roomOwnerId = undefined
     room.teacherSocket.data.roomOwnerId = undefined
-    room.teacherSocket.send(JSON.stringify({ type: 'room_closed', reason: 'peer_offline' }))
+    send(room.teacherSocket, { type: 'room_closed', reason: 'peer_offline' })
     request.status = 'pending'
     request.teacherId = undefined
     request.teacherName = undefined
@@ -138,9 +144,9 @@ export function handleCollabOpen(ws: CollabSocket) {
   }
 
   if (request.status === 'pending') {
-    sendHelpStatus(ws, 'pending', { queueAhead: queueAheadOf(ws.data.userId) })
+    send(ws, { type: 'help_status', status: 'pending', queueAhead: queueAheadOf(ws.data.userId) })
   } else if (request.status === 'active') {
-    sendHelpStatus(ws, 'active', { teacherName: request.teacherName ?? '' })
+    send(ws, { type: 'help_status', status: 'active', teacherName: request.teacherName ?? '' })
   }
 }
 
@@ -152,9 +158,7 @@ function requeueAfterTeacherGone(studentId: number) {
     request.status = 'pending'
     request.teacherId = undefined
     request.teacherName = undefined
-    sendHelpStatus(request.socket, 'pending', {
-      queueAhead: queueAheadOf(studentId),
-    })
+    send(request.socket, { type: 'help_status', status: 'pending', queueAhead: queueAheadOf(studentId) })
   }
 }
 
@@ -168,7 +172,7 @@ export function handleCollabClose(ws: CollabSocket) {
     room.studentSocket.data.roomOwnerId = undefined
     room.teacherSocket.data.roomOwnerId = undefined
     const peer = ws === room.teacherSocket ? room.studentSocket : room.teacherSocket
-    peer.send(JSON.stringify({ type: 'room_closed', reason: 'peer_offline' }))
+    send(peer, { type: 'room_closed', reason: 'peer_offline' })
 
     if (ws === room.teacherSocket) {
       requeueAfterTeacherGone(room.studentId)
@@ -201,18 +205,16 @@ export async function handleCollabMessage(ws: CollabSocket, raw: string) {
   try {
     message = JSON.parse(raw) as typeof message
   } catch {
-    ws.send(
-      JSON.stringify({
-        type: 'error',
-        message: '消息格式不对，请刷新页面重试',
-      }),
-    )
+    send(ws, {
+      type: 'error',
+      message: '消息格式不对，请刷新页面重试',
+    })
     return
   }
 
   // 心跳不查库，和 /ws/submissions 的处理一致
   if (message.type === 'ping') {
-    ws.send(JSON.stringify({ type: 'pong', timestamp: message.timestamp }))
+    send(ws, { type: 'pong', timestamp: message.timestamp })
     return
   }
 
@@ -251,26 +253,24 @@ export async function handleCollabMessage(ws: CollabSocket, raw: string) {
       handleLeave(ws, message.reason)
       return
     default:
-      ws.send(
-        JSON.stringify({
-          type: 'error',
-          message: '不认识的操作，请刷新页面重试',
-        }),
-      )
+      send(ws, {
+        type: 'error',
+        message: '不认识的操作，请刷新页面重试',
+      })
   }
 }
 
 async function handleHelpRequest(ws: CollabSocket, problemId: unknown, language: unknown) {
   if (typeof problemId !== 'string' || !problemId) {
-    ws.send(JSON.stringify({ type: 'error', message: '题号不对，请刷新页面重试' }))
+    send(ws, { type: 'error', message: '题号不对，请刷新页面重试' })
     return
   }
   if (isTeacher(ws)) {
-    ws.send(JSON.stringify({ type: 'error', message: '教师不能发起求助' }))
+    send(ws, { type: 'error', message: '教师不能发起求助' })
     return
   }
   if (!hasTeacherOnline()) {
-    sendHelpStatus(ws, 'no_teacher')
+    send(ws, { type: 'help_status', status: 'no_teacher' })
     return
   }
 
@@ -281,7 +281,7 @@ async function handleHelpRequest(ws: CollabSocket, problemId: unknown, language:
     .where(and(eq(schema.problem.displayId, problemId), isNull(schema.problem.contestId)))
     .limit(1)
   if (!problem) {
-    ws.send(JSON.stringify({ type: 'error', message: '题目不存在或不支持求助' }))
+    send(ws, { type: 'error', message: '题目不存在或不支持求助' })
     return
   }
 
@@ -316,12 +316,12 @@ async function handleHelpRequest(ws: CollabSocket, problemId: unknown, language:
     request.status = 'active'
     request.teacherId = room.teacherId
     request.teacherName = room.teacherSocket.data.username ?? ''
-    sendHelpStatus(ws, 'active', { teacherName: request.teacherName })
+    send(ws, { type: 'help_status', status: 'active', teacherName: request.teacherName })
     broadcastRequests()
     return
   }
 
-  sendHelpStatus(ws, 'pending', { queueAhead: queueAheadOf(ws.data.userId) })
+  send(ws, { type: 'help_status', status: 'pending', queueAhead: queueAheadOf(ws.data.userId) })
   broadcastRequests()
 }
 
@@ -343,7 +343,7 @@ function handleHelpLanguage(ws: CollabSocket, language: unknown) {
   const room = getRoom(ws.data.userId)
   if (!room) return
   room.language = next
-  room.teacherSocket.send(JSON.stringify({ type: 'room_language', language: next }))
+  send(room.teacherSocket, { type: 'room_language', language: next })
 }
 
 function handleHelpCancel(ws: CollabSocket) {
@@ -359,16 +359,14 @@ function handleHelpCancel(ws: CollabSocket) {
 
 async function handleAccept(ws: CollabSocket, studentId: unknown) {
   if (!isTeacher(ws)) {
-    ws.send(JSON.stringify({ type: 'error', message: '无权限' }))
+    send(ws, { type: 'error', message: '无权限' })
     return
   }
   if (typeof studentId !== 'number') {
-    ws.send(
-      JSON.stringify({
-        type: 'error',
-        message: '学生标识不对，请刷新页面重试',
-      }),
-    )
+    send(ws, {
+      type: 'error',
+      message: '学生标识不对，请刷新页面重试',
+    })
     return
   }
 
@@ -381,7 +379,7 @@ async function handleAccept(ws: CollabSocket, studentId: unknown) {
 
   // 老师同时只能在一个房间
   if (roomOf(ws)) {
-    ws.send(JSON.stringify({ type: 'error', message: '请先结束当前协作' }))
+    send(ws, { type: 'error', message: '请先结束当前协作' })
     return
   }
 
@@ -390,12 +388,10 @@ async function handleAccept(ws: CollabSocket, studentId: unknown) {
     // 被别人接走了、学生已经撤销，或者这个学生 id 名下已经有一个房间在挂着
     // （正常路径走不到，是两个标签页 + 断线重连缝隙的最后一道闸）——
     // 回一份最新列表让老师端自己纠正
-    ws.send(
-      JSON.stringify({
-        type: 'requests',
-        list: listRequests().map(serializeRequest),
-      }),
-    )
+    send(ws, {
+      type: 'requests',
+      list: listRequests().map(serializeRequest),
+    })
     return
   }
   acceptRequest(ws, request)
@@ -421,7 +417,7 @@ function acceptRequest(ws: CollabSocket, request: HelpRequest) {
   }
   openRoom(room)
   sendRoomOpen(room, request.studentName, request.teacherName, request.className)
-  sendHelpStatus(request.socket, 'active', { teacherName: request.teacherName })
+  send(request.socket, { type: 'help_status', status: 'active', teacherName: request.teacherName })
   broadcastRequests()
 }
 
@@ -430,16 +426,15 @@ function acceptRequest(ws: CollabSocket, request: HelpRequest) {
  * 「帮完了」要回到哪个班的任务页
  */
 function sendRoomOpen(room: Room, studentName: string, teacherName: string, className: string | null) {
-  const frame = (peer: Record<string, unknown>) =>
-    JSON.stringify({
-      type: 'room_open',
-      mode: room.mode,
-      peer,
-      problemId: room.problemId,
-      language: room.language,
-    })
-  room.studentSocket.send(frame({ name: teacherName, role: 'teacher' }))
-  room.teacherSocket.send(frame({ name: studentName, role: 'student', id: room.studentId, className }))
+  const frame = (peer: CollabPeer): CollabFrame => ({
+    type: 'room_open',
+    mode: room.mode,
+    peer,
+    problemId: room.problemId,
+    language: room.language,
+  })
+  send(room.studentSocket, frame({ name: teacherName, role: 'teacher' }))
+  send(room.teacherSocket, frame({ name: studentName, role: 'student', id: room.studentId, className }))
 }
 
 async function handleReject(ws: CollabSocket, studentId: unknown) {
@@ -453,7 +448,7 @@ async function handleReject(ws: CollabSocket, studentId: unknown) {
   // 已经在协作中的不能靠 reject 掐掉，那是 leave 的事
   if (!request || request.status === 'active') return
   removeRequest(studentId)
-  sendHelpStatus(request.socket, 'cancelled')
+  send(request.socket, { type: 'help_status', status: 'cancelled' })
   broadcastRequests()
 }
 
@@ -502,12 +497,10 @@ function teardownRoom(room: Room, reason: 'done' | 'peer_offline' | 'peer_left',
   // 不能跟对面收同一条 —— 学生自己切走了却看到「老师已结束这次帮忙」是假话
   const selfReason = reason === 'peer_left' ? 'self_left' : 'done'
   for (const socket of [room.studentSocket, room.teacherSocket]) {
-    socket.send(
-      JSON.stringify({
-        type: 'room_closed',
-        reason: socket === initiator ? selfReason : reason,
-      }),
-    )
+    send(socket, {
+      type: 'room_closed',
+      reason: socket === initiator ? selfReason : reason,
+    })
   }
   if (reason === 'done') {
     removeRequest(room.studentId)
@@ -557,7 +550,7 @@ export function handleCollabBinary(ws: CollabSocket, data: Buffer | Uint8Array) 
  */
 async function stillTeacher(ws: CollabSocket) {
   if (!isTeacher(ws)) {
-    ws.send(JSON.stringify({ type: 'error', message: '无权限' }))
+    send(ws, { type: 'error', message: '无权限' })
     return false
   }
   const [teacher] = await db
@@ -624,7 +617,7 @@ function handlePresence(ws: CollabSocket, problemId: unknown, language: unknown)
   const room = getRoom(ws.data.userId)
   if (room && room.studentSocket === ws && room.language !== lang) {
     room.language = lang
-    room.teacherSocket.send(JSON.stringify({ type: 'room_language', language: lang }))
+    send(room.teacherSocket, { type: 'room_language', language: lang })
   }
 }
 
@@ -636,20 +629,20 @@ function handlePresence(ws: CollabSocket, problemId: unknown, language: unknown)
  */
 async function handlePeek(ws: CollabSocket, studentId: unknown) {
   if (typeof studentId !== 'number') {
-    ws.send(JSON.stringify({ type: 'error', message: '学生标识不对，请刷新页面重试' }))
+    send(ws, { type: 'error', message: '学生标识不对，请刷新页面重试' })
     return
   }
   if (!(await stillTeacher(ws))) return
   if (!teacherSockets().has(ws)) return
   if (roomOf(ws)) {
-    ws.send(JSON.stringify({ type: 'error', message: '请先结束当前协作' }))
+    send(ws, { type: 'error', message: '请先结束当前协作' })
     return
   }
 
   const busy = getRoom(studentId)
   if (busy) {
     const name = busy.teacherSocket.data.username ?? '别的老师'
-    ws.send(JSON.stringify({ type: 'error', message: `${name} 正在看他的代码` }))
+    send(ws, { type: 'error', message: `${name} 正在看他的代码` })
     return
   }
   const request = getRequest(studentId)
@@ -660,7 +653,7 @@ async function handlePeek(ws: CollabSocket, studentId: unknown) {
 
   const presence = presenceOf(studentId)
   if (!presence) {
-    ws.send(JSON.stringify({ type: 'error', message: '他现在没开着题目，打不开' }))
+    send(ws, { type: 'error', message: '他现在没开着题目，打不开' })
     return
   }
   const [student] = await db
@@ -699,7 +692,7 @@ async function handleDismiss(ws: CollabSocket, problemId: unknown) {
   for (const request of listRequests()) {
     if (request.problemId !== problemId || request.status !== 'pending') continue
     removeRequest(request.studentId)
-    sendHelpStatus(request.socket, 'dismissed', { teacherName, problemId })
+    send(request.socket, { type: 'help_status', status: 'dismissed', teacherName, problemId })
     changed = true
   }
   if (changed) broadcastRequests()

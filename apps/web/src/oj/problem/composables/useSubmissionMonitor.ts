@@ -1,9 +1,10 @@
 import { ref, computed } from 'vue'
 import { getSubmission } from 'oj/api'
 import { SubmissionStatus } from 'utils/constants'
-import type { PendingAchievement, Submission } from 'utils/types'
+import type { SubmissionChannelFrame } from '@oj2/contract'
+import type { Submission } from 'utils/types'
 import { useAchievementStore } from 'shared/store/achievement'
-import { useSubmissionWebSocket, type SubmissionUpdate } from 'shared/composables/websocket'
+import { useSubmissionWebSocket } from 'shared/composables/websocket'
 import { useFallbackPoll } from 'shared/composables/fallbackPoll'
 
 /**
@@ -16,18 +17,13 @@ export function useSubmissionMonitor() {
   const submission = ref<Submission>()
 
   // ==================== WebSocket 处理 ====================
-  const handleSubmissionUpdate = (data: SubmissionUpdate) => {
-    // push_to_user 复用了 submission_update 这个 channel handler，
-    // 其他类型的消息会走同一条 WebSocket 帧进来，必须先分流
-    const frame = data as unknown as {
-      type: string
-      achievements?: PendingAchievement[]
-    }
-    if (frame.type === 'achievement_unlocked') {
-      useAchievementStore().enqueue(frame.achievements ?? [])
+  const handleSubmissionUpdate = (data: SubmissionChannelFrame) => {
+    // 成就解锁、流程图评分走的是同一条连接，必须先分流
+    if (data.type === 'achievement_unlocked') {
+      useAchievementStore().enqueue(data.achievements)
       return
     }
-    if (frame.type !== 'submission_update') {
+    if (data.type !== 'submission_update') {
       return
     }
 

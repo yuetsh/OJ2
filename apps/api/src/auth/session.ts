@@ -1,6 +1,14 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 
-import { toAdminType, toProblemPermission, type AdminType, type AuthTokens, type ProblemPermission, WS_AUTH_PROTOCOL } from '@oj2/contract'
+import {
+  toAdminType,
+  toProblemPermission,
+  type AdminType,
+  type AuthTokens,
+  type ProblemPermission,
+  WS_AUTH_PROTOCOL,
+  type SessionRevokedReason,
+} from '@oj2/contract'
 
 import { eq, sql } from 'drizzle-orm'
 import type { Context } from 'hono'
@@ -8,7 +16,7 @@ import { sign, verify } from 'hono/jwt'
 
 import { config } from '../config'
 import { db, schema } from '../db'
-import { publishSessionRevoked, type SessionRevokedReason } from '../events'
+import { publishSessionRevoked } from '../events'
 import { clearOnline, markOnline } from './presence'
 import { redis } from '../redis'
 
