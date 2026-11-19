@@ -38,6 +38,23 @@ handler。阶段 4 真实发生过一次，两个教师用的分析端点被吃�
 
 加完路由跑 `bun run --filter '@oj2/api' check:routes`。
 
+## 新接口走接口表
+
+键是 `'方法 路径'`（如 `'GET /labelings/:id'`），约定（response / body / query）写在契约各领域文件的
+`XxxEndpoints` 里、并进 `packages/contract/src/endpoints.ts` 的 `Endpoints`。后端这样注册：
+
+```ts
+const route = endpoints(labelingRoutes)            // 后台的：endpoints(adminXxxRoutes, '/admin')
+route('GET /labelings/:id', optionalAuth, async (c, ok) => {
+  if (!found) return failure(c, 404, 'labeling-not-found', '这一节不存在')
+  return ok({ ... })                                // 形状不对、多字段都是编译错误
+})
+```
+
+handler 只能回 `ok()` / `failure()`（标了 `RawResponse` 的除外）。前端用同一个键 `call(...)`。
+2026-11-19 只迁了「数据标注」一个模块，其余还是 `success(c, x satisfies T)` 的老写法，
+`check:routes` 会报已迁 / 未迁条数，以及表里有却没注册的键。
+
 ## 出参不 `parse`，用 `satisfies`
 
 **后端的响应一律 `satisfies XxxType`，不要写 `xxxSchema.parse({...})`。** 出参是后端自己刚

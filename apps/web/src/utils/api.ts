@@ -1,3 +1,4 @@
+import type { EndpointBody, EndpointKey, EndpointPath, EndpointQuery, EndpointResponse, PathParamNames, RawResponse } from '@oj2/contract'
 import { createDiscreteApi } from 'naive-ui'
 import { useAuthModalStore } from 'shared/store/authModal'
 import { authFetch } from './auth'
@@ -134,3 +135,43 @@ const api = {
 }
 
 export default api
+
+// ---------------------------------------------------------------- 接口表
+
+/**
+ * 按接口表发请求。键、约定见契约 `packages/contract/src/endpoints.ts`，后端用同一个键注册。
+ *
+ *   call('GET /labelings/:id', { path: { id } })                       // → Promise<LabelingDetail>
+ *   call('POST /labelings/:id/items/:itemId/answer', { path: { id, itemId }, body })
+ *   call('GET /labelings/:id/progress', { path: { id }, query: { className } })
+ *
+ * 路径参数少一个、请求体形状不对、拿返回值当别的类型用，都是编译错误。
+ * 没有路径参数、请求体、查询参数的接口可以只写键。
+ */
+type PathArg<K extends EndpointKey> = [PathParamNames<EndpointPath<K>>] extends [never]
+  ? { path?: never }
+  : { path: Record<PathParamNames<EndpointPath<K>>, string | number> }
+type BodyArg<K extends EndpointKey> = [EndpointBody<K>] extends [never] ? { body?: never } : { body: EndpointBody<K> }
+type QueryArg<K extends EndpointKey> = [EndpointQuery<K>] extends [never] ? { query?: never } : { query?: EndpointQuery<K> }
+export type CallOptions<K extends EndpointKey> = PathArg<K> & BodyArg<K> & QueryArg<K>
+type CallArgs<K extends EndpointKey> = object extends CallOptions<K> ? [options?: CallOptions<K>] : [options: CallOptions<K>]
+
+/** 回 JSON 信封的键（RawResponse 的走 endpointUrl） */
+type JsonEndpointKey = { [K in EndpointKey]: EndpointResponse<K> extends RawResponse ? never : K }[EndpointKey]
+
+/** 键里的路径填上参数，不带 /api 前缀 */
+function fillPath(key: string, path: Record<string, string | number> = {}) {
+  const pattern = key.slice(key.indexOf(' ') + 2)
+  return pattern.replace(/:(\w+)/g, (_, name: string) => encodeURIComponent(String(path[name])))
+}
+
+export function call<K extends JsonEndpointKey>(key: K, ...[options]: CallArgs<K>): Promise<EndpointResponse<K>> {
+  const method = key.slice(0, key.indexOf(' '))
+  const opts = (options ?? {}) as { path?: Record<string, string | number>; body?: unknown; query?: Record<string, unknown> }
+  return request<EndpointResponse<K>>(method, fillPath(key, opts.path), opts.body, { params: opts.query })
+}
+
+/** 不回 JSON 的接口（图片之类）的完整地址，给 <img src> / 下载链接用 */
+export function endpointUrl<K extends EndpointKey>(key: K, ...[options]: CallArgs<K>) {
+  return `/api/${fillPath(key, (options as { path?: Record<string, string | number> } | undefined)?.path)}`
+}

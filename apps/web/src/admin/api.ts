@@ -55,7 +55,7 @@ import type {
   UpdateUserRequest,
   UpdateWebsiteConfigRequest,
 } from '@oj2/contract'
-import api from 'utils/api'
+import api, { call } from 'utils/api'
 import { toAdminProblemRow } from 'admin/transforms'
 import type {
   BatchProblemTagResponse,
@@ -874,44 +874,36 @@ export function trialDataAnalysisStep(dataAnalysisId: number, body: DataAnalysis
 
 // ---------- 数据标注（labeling） ----------
 
-import type {
-  AdminLabeling,
-  AdminLabelingItem,
-  AdminLabelingListItem,
-  CreateLabelingRequest,
-  LabelingKind,
-  ReorderLabelingsRequest,
-  SaveLabelingRequest,
-} from '@oj2/contract'
+import type { LabelingKind, SaveLabelingRequest } from '@oj2/contract'
 
 export function getAdminLabelings() {
-  return api.get<AdminLabelingListItem[]>('admin/labelings')
+  return call('GET /admin/labelings')
 }
 
 export function reorderAdminLabelings(ids: number[]) {
-  return api.put<null>('admin/labeling-order', { ids } satisfies ReorderLabelingsRequest)
+  return call('PUT /admin/labeling-order', { body: { ids } })
 }
 
 export function getAdminLabeling(id: number) {
-  return api.get<AdminLabeling>(`admin/labelings/${id}`)
+  return call('GET /admin/labelings/:id', { path: { id } })
 }
 
 export function createAdminLabeling(title: string, kind: LabelingKind) {
-  return api.post<AdminLabeling>('admin/labelings', { title, kind } satisfies CreateLabelingRequest)
+  return call('POST /admin/labelings', { body: { title, kind } })
 }
 
 export function saveAdminLabeling(id: number, body: SaveLabelingRequest) {
-  return api.put<AdminLabeling>(`admin/labelings/${id}`, body)
+  return call('PUT /admin/labelings/:id', { path: { id }, body })
 }
 
 export function deleteAdminLabeling(id: number) {
-  return api.delete<null>(`admin/labelings/${id}`)
+  return call('DELETE /admin/labelings/:id', { path: { id } })
 }
 
 export function uploadLabelingImage(id: number, file: Blob) {
   const form = new window.FormData()
   form.append('file', file, 'image.jpg')
-  return api.post<AdminLabelingItem>(`admin/labelings/${id}/images`, form)
+  return call('POST /admin/labelings/:id/images', { path: { id }, body: form })
 }
 
 // ---------- 训练模型（model-training） ----------

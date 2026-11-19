@@ -20,13 +20,15 @@ import { Hono } from 'hono'
 
 import { requireTeacher, type AppEnv } from '../../auth/middleware'
 import { db, schema } from '../../db'
-import { failure, parseBody, success } from '../../http'
+import { endpoints } from '../../endpoint'
+import { failure, parseBody } from '../../http'
 import { sniffImageExtension } from '../../services/image'
 import { adminItem, IMAGE_TYPES, imageSize, itemColumns, labelingSaveError } from '../../services/labeling'
 import { queryInteger } from '../helpers'
 import { sampleUser } from '../../services/users'
 
 export const adminLabelingRoutes = new Hono<AppEnv>()
+const route = endpoints(adminLabelingRoutes, '/admin')
 
 function selectItems(labelingId: number) {
   return db
@@ -62,7 +64,7 @@ async function serializeLabeling(id: number): Promise<AdminLabeling | null> {
 
 const itemCountColumn = sql<number>`(select count(*) from "labeling_item" i where i."labeling_id" = "labeling"."id")`.mapWith(Number)
 
-adminLabelingRoutes.get('/labelings', requireTeacher, async (c) => {
+route('GET /admin/labelings', requireTeacher, async (c, ok) => {
   const [rows, studentRows] = await Promise.all([
     db
       .select({ labeling: schema.labeling, user: schema.user, realName: schema.userProfile.realName, itemCount: itemCountColumn })
@@ -79,8 +81,7 @@ adminLabelingRoutes.get('/labelings', requireTeacher, async (c) => {
       .groupBy(schema.labelingAnswer.labelingId),
   ])
   const students = new Map(studentRows.map((r) => [r.labelingId, r.students]))
-  return success(
-    c,
+  return ok(
     rows.map(
       (r) =>
         ({
@@ -98,7 +99,7 @@ adminLabelingRoutes.get('/labelings', requireTeacher, async (c) => {
 })
 
 /** 新建问标题和类型（类型之后不能改）。建好就进编辑页：图片要挂在已经存在的一节下面 */
-adminLabelingRoutes.post('/labelings', requireTeacher, async (c) => {
+route('POST /admin/labelings', requireTeacher, async (c, ok) => {
   const parsed = await parseBody(c, createLabelingRequestSchema)
   if (!parsed.success) return parsed.response
   const now = new Date().toISOString()
@@ -113,11 +114,11 @@ adminLabelingRoutes.post('/labelings', requireTeacher, async (c) => {
       updatedAt: now,
     })
     .returning({ id: schema.labeling.id })
-  return success(c, (await serializeLabeling(created!.id))!, 201)
+  return ok((await serializeLabeling(created!.id))!, 201)
 })
 
 /** 拖动排序。路径不叫 /labelings/order：会和下面的 /labelings/:id 撞 */
-adminLabelingRoutes.put('/labeling-order', requireTeacher, async (c) => {
+route('PUT /admin/labeling-order', requireTeacher, async (c, ok) => {
   const parsed = await parseBody(c, reorderLabelingsRequestSchema)
   if (!parsed.success) return parsed.response
   await db.transaction(async (tx) => {
@@ -129,13 +130,13 @@ adminLabelingRoutes.put('/labeling-order', requireTeacher, async (c) => {
         .where(eq(schema.labeling.id, id))
     }
   })
-  return success(c, null)
+  return ok(null)
 })
 
-adminLabelingRoutes.get('/labelings/:id', requireTeacher, async (c) => {
+route('GET /admin/labelings/:id', requireTeacher, async (c, ok) => {
   const labeling = await serializeLabeling(queryInteger(c.req.param('id'), 0, { min: 1 }))
   if (!labeling) return failure(c, 404, 'labeling-not-found', '这一节不存在')
-  return success(c, labeling)
+  return ok(labeling)
 })
 
 /**
@@ -143,7 +144,7 @@ adminLabelingRoutes.get('/labelings/:id', requireTeacher, async (c) => {
  * 学生在那一条的作答跟着没（labeling_answer.item_id CASCADE）。改答案不动作答记录：
  * 统计对照当前答案现算，已标对的不打回（设计文档第 8 节）。
  */
-adminLabelingRoutes.put('/labelings/:id', requireTeacher, async (c) => {
+route('PUT /admin/labelings/:id', requireTeacher, async (c, ok) => {
   const id = queryInteger(c.req.param('id'), 0, { min: 1 })
   const parsed = await parseBody(c, saveLabelingRequestSchema)
   if (!parsed.success) return parsed.response
@@ -201,24 +202,24 @@ adminLabelingRoutes.put('/labelings/:id', requireTeacher, async (c) => {
       }
     }
   })
-  return success(c, (await serializeLabeling(id))!)
+  return ok((await serializeLabeling(id))!)
 })
 
-adminLabelingRoutes.delete('/labelings/:id', requireTeacher, async (c) => {
+route('DELETE /admin/labelings/:id', requireTeacher, async (c, ok) => {
   // 条目、图片、学生作答都随这一节一起没（labeling_id 全是 CASCADE）
   const deleted = await db
     .delete(schema.labeling)
     .where(eq(schema.labeling.id, queryInteger(c.req.param('id'), 0, { min: 1 })))
     .returning({ id: schema.labeling.id })
   if (!deleted.length) return failure(c, 404, 'labeling-not-found', '这一节不存在')
-  return success(c, null)
+  return ok(null)
 })
 
 /**
  * 传一张图 = 在这一节最后加一条（标签还没选，answer 是 null）。上传即生效，不等「保存」，
  * 出题页把返回的条目接到列表末尾；之后的「保存」带着它的 id 改标签、理由、顺序。
  */
-adminLabelingRoutes.post('/labelings/:id/images', requireTeacher, async (c) => {
+route('POST /admin/labelings/:id/images', requireTeacher, async (c, ok) => {
   const labelingId = queryInteger(c.req.param('id'), 0, { min: 1 })
   const form = await c.req.formData().catch(() => null)
   const file = form?.get('file')
@@ -254,5 +255,5 @@ adminLabelingRoutes.post('/labelings/:id/images', requireTeacher, async (c) => {
     await tx.update(schema.labeling).set({ isPublic: false }).where(eq(schema.labeling.id, labelingId))
     return inserted!
   })
-  return success(c, adminItem(row), 201)
+  return ok(adminItem(row), 201)
 })

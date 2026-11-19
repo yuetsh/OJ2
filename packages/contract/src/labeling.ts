@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import { sampleUserSchema } from './common'
+import type { RawResponse } from './endpoints'
 
 /**
  * 「数据标注」（代码里叫 labeling）：学生当一回标注员。设计见 docs/specs/2026-11-17-data-labeling-lab-design.md。
@@ -444,3 +445,25 @@ export type AnswerLabelingRequest = z.infer<typeof answerLabelingRequestSchema>
 export type AnswerLabelingResponse = z.infer<typeof answerLabelingResponseSchema>
 export type LabelingProgressCell = z.infer<typeof labelingProgressCellSchema>
 export type LabelingProgress = z.infer<typeof labelingProgressSchema>
+
+/** 「数据标注」的接口。键的写法和用法见 endpoints.ts */
+export interface LabelingEndpoints {
+  'GET /labelings': { response: LabelingListItem[] }
+  'GET /labelings/:id': { response: LabelingDetail }
+  'POST /labelings/:id/items/:itemId/answer': { body: AnswerLabelingRequest; response: AnswerLabelingResponse }
+  /** 老师自己试做完了重来；学生不能 */
+  'POST /labelings/:id/reset': { response: null }
+  /** 一条的图片，给 <img src> 用（endpointUrl 拼地址），不走 call */
+  'GET /labelings/:id/items/:itemId/image': { response: RawResponse }
+  /** 不给 className：先看做过这一节的班里人最多的，没人做过就猜正在上课的班 */
+  'GET /labelings/:id/progress': { query: { className?: string | null }; response: LabelingProgress }
+
+  'GET /admin/labelings': { response: AdminLabelingListItem[] }
+  'POST /admin/labelings': { body: CreateLabelingRequest; response: AdminLabeling }
+  'PUT /admin/labeling-order': { body: ReorderLabelingsRequest; response: null }
+  'GET /admin/labelings/:id': { response: AdminLabeling }
+  'PUT /admin/labelings/:id': { body: SaveLabelingRequest; response: AdminLabeling }
+  'DELETE /admin/labelings/:id': { response: null }
+  /** multipart，字段名 file */
+  'POST /admin/labelings/:id/images': { body: FormData; response: AdminLabelingItem }
+}

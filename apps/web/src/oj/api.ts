@@ -75,7 +75,7 @@ import {
   type SubmissionStatisticsGrid,
   type TodaySubmissionStatistics,
 } from '@oj2/contract'
-import api from 'utils/api'
+import api, { call, endpointUrl } from 'utils/api'
 import { authFetch } from 'utils/auth'
 import { contract } from 'utils/contract'
 import { toProblemRow } from 'utils/transforms'
@@ -626,30 +626,30 @@ export function runDataAnalysisStudentStep(dataAnalysisId: number, userId: numbe
 
 // ---------- 数据标注（labeling） ----------
 
-import type { AnswerLabelingRequest, AnswerLabelingResponse, LabelingDetail, LabelingListItem, LabelingProgress } from '@oj2/contract'
+import type { AnswerLabelingRequest } from '@oj2/contract'
 
 export function getLabelings() {
-  return api.get<LabelingListItem[]>('labelings')
+  return call('GET /labelings')
 }
 
 export function getLabeling(id: number) {
-  return api.get<LabelingDetail>(`labelings/${id}`)
+  return call('GET /labelings/:id', { path: { id } })
 }
 
 export function answerLabeling(id: number, itemId: number, body: AnswerLabelingRequest) {
-  return api.post<AnswerLabelingResponse>(`labelings/${id}/items/${itemId}/answer`, body)
+  return call('POST /labelings/:id/items/:itemId/answer', { path: { id, itemId }, body })
 }
 
 export function resetLabeling(id: number) {
-  return api.post<null>(`labelings/${id}/reset`)
+  return call('POST /labelings/:id/reset', { path: { id } })
 }
 
 export function labelingImageUrl(id: number, itemId: number) {
-  return `/api/labelings/${id}/items/${itemId}/image`
+  return endpointUrl('GET /labelings/:id/items/:itemId/image', { path: { id, itemId } })
 }
 
 export function getLabelingProgress(id: number, className?: string | null) {
-  return api.get<LabelingProgress>(`labelings/${id}/progress`, { params: { className: className ?? '' } })
+  return call('GET /labelings/:id/progress', { path: { id }, query: { className } })
 }
 
 // ---------- 训练模型（model-training） ----------

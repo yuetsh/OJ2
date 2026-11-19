@@ -5,8 +5,12 @@ export function success<T>(c: Context, data: T, status = 200) {
   return c.json({ data }, status as 200)
 }
 
-export function failure(c: Context, status: 400 | 401 | 403 | 404 | 409 | 429 | 500 | 501 | 502, code: string, message: string) {
-  return c.json({ error: { code, message } }, status)
+declare const failureBrand: unique symbol
+/** `failure()` 回的响应。接口表里的 handler（endpoint.ts）只能回它或者 `ok()` 造的，见那边 */
+export type Failure = Response & { readonly [failureBrand]: true }
+
+export function failure(c: Context, status: 400 | 401 | 403 | 404 | 409 | 429 | 500 | 501 | 502, code: string, message: string): Failure {
+  return c.json({ error: { code, message } }, status) as unknown as Failure
 }
 
 /**
@@ -31,7 +35,7 @@ export async function parseBody<S extends z.ZodType>(
   c: Context,
   schema: S,
   message?: string,
-): Promise<{ success: true; data: z.output<S> } | { success: false; response: Response }> {
+): Promise<{ success: true; data: z.output<S> } | { success: false; response: Failure }> {
   const parsed = await readJson(c, schema)
   if (parsed.success) return { success: true, data: parsed.data }
   return {

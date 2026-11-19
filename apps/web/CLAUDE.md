@@ -100,6 +100,10 @@ shared →  ./src/shared
 四个方法。它剥掉后端的 `{ data }` 信封，调用方直接拿到业务数据；失败抛 `ApiError`。
 dev 下由 `vite.config.ts` 的 proxy 转给后端。
 
+**迁进接口表的接口用 `call('方法 路径', { path, query, body })`**（同在 `utils/api.ts`），
+返回值、路径参数、请求体都跟着契约里的键走；不回 JSON 的（图片）用 `endpointUrl` 拼地址。
+键和约定见契约 `endpoints.ts`。还没迁的照旧 `api.get<T>()`。
+
 登录态是 `Authorization: Bearer` 的 access token（15 分钟）+ refresh token，都在
 localStorage，换 token 的逻辑全在 `utils/auth.ts`。**所有请求都从 `authFetch` 出门**
 （`utils/api` 也是），要自己发 fetch（流式、`keepalive`、下载二进制）时用它代替裸

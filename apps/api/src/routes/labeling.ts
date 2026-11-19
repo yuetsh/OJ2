@@ -5,28 +5,21 @@
  * 没公开的一节只有老师进得去（拿来试做）。**对错只在服务器判**：页面上拿不到答案，
  * 交一条才回「对 / 不对」，对了才给理由。
  */
-import {
-  STUDENT_ROLES,
-  TEACHER_ROLES,
-  answerLabelingRequestSchema,
-  type AnswerLabelingResponse,
-  type LabelingDetail,
-  type LabelingKind,
-  type LabelingListItem,
-  type LabelingProgress,
-} from '@oj2/contract'
+import { STUDENT_ROLES, TEACHER_ROLES, answerLabelingRequestSchema, type LabelingKind, type LabelingListItem } from '@oj2/contract'
 import { and, asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm'
 import { Hono, type Context } from 'hono'
 
 import { optionalAuth, requireAuth, requireTeacher, type AppEnv } from '../auth/middleware'
 import { db, schema } from '../db'
-import { failure, parseBody, success } from '../http'
+import { endpoints } from '../endpoint'
+import { failure, parseBody } from '../http'
 import { suggestActiveClass } from '../services/class-activity'
 import { adminItem, boxesError, firstCorrect, itemColumns, judge, spansError, type ItemRow } from '../services/labeling'
 import { queryInteger } from './helpers'
 import { rosterCondition } from '../services/users'
 
 export const labelingRoutes = new Hono<AppEnv>()
+const route = endpoints(labelingRoutes)
 
 function isTeacher(c: Context<AppEnv>) {
   const user = c.get('user')
@@ -72,7 +65,7 @@ function summarize(kind: LabelingKind, items: ItemRow[], answers: Map<number, An
   return { passedCount: passed.length, nextIndex, done, correct }
 }
 
-labelingRoutes.get('/labelings', optionalAuth, async (c) => {
+route('GET /labelings', optionalAuth, async (c, ok) => {
   const user = c.get('user')
   const labelings = await db
     .select({ id: schema.labeling.id, title: schema.labeling.title, kind: schema.labeling.kind, isPublic: schema.labeling.isPublic })
@@ -82,8 +75,7 @@ labelingRoutes.get('/labelings', optionalAuth, async (c) => {
   const ids = labelings.map((l) => l.id)
   const [items, answers] = await Promise.all([selectItems(ids), myAnswers(user?.id, ids)])
   const answerMap = new Map(answers.map((a) => [a.itemId, a]))
-  return success(
-    c,
+  return ok(
     labelings.map((l) => {
       const mine = items.filter((item) => item.labelingId === l.id)
       const s = summarize(l.kind, mine, answerMap)
@@ -97,7 +89,7 @@ labelingRoutes.get('/labelings', optionalAuth, async (c) => {
   )
 })
 
-labelingRoutes.get('/labelings/:id', optionalAuth, async (c) => {
+route('GET /labelings/:id', optionalAuth, async (c, ok) => {
   const labeling = await findLabeling(c)
   if (!labeling) return failure(c, 404, 'labeling-not-found', '这一节不存在')
   const user = c.get('user')
@@ -105,7 +97,7 @@ labelingRoutes.get('/labelings/:id', optionalAuth, async (c) => {
   const answerMap = new Map(answers.map((a) => [a.itemId, a]))
   const s = summarize(labeling.kind, items, answerMap)
   const next = s.nextIndex >= 0 ? items[s.nextIndex]! : null
-  return success(c, {
+  return ok({
     id: labeling.id,
     title: labeling.title,
     description: labeling.description,
@@ -138,7 +130,7 @@ labelingRoutes.get('/labelings/:id', optionalAuth, async (c) => {
             }),
         }
       : null,
-  } satisfies LabelingDetail)
+  })
 })
 
 /**
@@ -170,7 +162,7 @@ async function findItem(c: Context<AppEnv>) {
  * 交一条。第一次交的内容记下来（统计用），之后只累计错的次数；标对了记时间，之后再交都按对处理。
  * 只能往前：前面还有没标对的就不收（见 reachable）。
  */
-labelingRoutes.post('/labelings/:id/items/:itemId/answer', requireAuth, async (c) => {
+route('POST /labelings/:id/items/:itemId/answer', requireAuth, async (c, ok) => {
   const found = await findItem(c)
   if (!found) return failure(c, 404, 'labeling-item-not-found', '这一条不存在')
   if (!(await reachable(c, found.labeling.id, found.item.id))) return failure(c, 409, 'not-current-item', '先把前面的标完，刷新一下')
@@ -195,7 +187,7 @@ labelingRoutes.post('/labelings/:id/items/:itemId/answer', requireAuth, async (c
     .where(and(eq(schema.labelingAnswer.userId, userId), eq(schema.labelingAnswer.itemId, item.id)))
     .limit(1)
   const reason = item.reason || null
-  if (existing?.passedAt) return success(c, { correct: true, feedback: null, reason } satisfies AnswerLabelingResponse)
+  if (existing?.passedAt) return ok({ correct: true, feedback: null, reason })
 
   const { correct, feedback } = judge(labeling.kind, item, given)
   const now = new Date().toISOString()
@@ -222,24 +214,24 @@ labelingRoutes.post('/labelings/:id/items/:itemId/answer', requireAuth, async (c
         updatedAt: now,
       },
     })
-  return success(c, { correct, feedback, reason: correct ? reason : null } satisfies AnswerLabelingResponse)
+  return ok({ correct, feedback, reason: correct ? reason : null })
 })
 
 /** 老师试做完「重来」：清掉自己这一节的作答。学生没有这个按钮，接口也不认学生 */
-labelingRoutes.post('/labelings/:id/reset', requireAuth, async (c) => {
+route('POST /labelings/:id/reset', requireAuth, async (c, ok) => {
   const user = c.get('user')!
   if (STUDENT_ROLES.includes(user.adminType)) return failure(c, 403, 'forbidden', '学生不能重来')
   const labeling = await findLabeling(c)
   if (!labeling) return failure(c, 404, 'labeling-not-found', '这一节不存在')
   await db.delete(schema.labelingAnswer).where(and(eq(schema.labelingAnswer.userId, user.id), eq(schema.labelingAnswer.labelingId, labeling.id)))
-  return success(c, null)
+  return ok(null)
 })
 
 /**
  * 图片。要带登录态（没公开的一节只有老师看得到），所以前端用 authFetch 取回来再显示，
  * 不能直接 <img src>。图只增不改，按条目 id 缓存一天。
  */
-labelingRoutes.get('/labelings/:id/items/:itemId/image', optionalAuth, async (c) => {
+route('GET /labelings/:id/items/:itemId/image', optionalAuth, async (c) => {
   const labeling = await findLabeling(c)
   if (!labeling) return failure(c, 404, 'labeling-not-found', '这一节不存在')
   const [row] = await db
@@ -262,7 +254,7 @@ labelingRoutes.get('/labelings/:id/items/:itemId/image', optionalAuth, async (c)
  * 一个班在这一节上的作答。不指定班：先看做过这一节的班里人最多的，没人做过就猜正在上课的班。
  * 「按人」「按数据」两种看法都在前端算 —— 口径要随界面调，放前端改起来不用动接口。
  */
-labelingRoutes.get('/labelings/:id/progress', requireTeacher, async (c) => {
+route('GET /labelings/:id/progress', requireTeacher, async (c, ok) => {
   const labeling = await findLabeling(c)
   if (!labeling) return failure(c, 404, 'labeling-not-found', '这一节不存在')
   const users = sql<number>`count(distinct ${schema.labelingAnswer.userId})::int`
@@ -306,7 +298,7 @@ labelingRoutes.get('/labelings/:id/progress', requireTeacher, async (c) => {
         )
     : []
   const cell = new Map(answers.map((a) => [`${a.userId}:${a.itemId}`, a]))
-  return success(c, {
+  return ok({
     className,
     classes,
     kind: labeling.kind,
@@ -325,5 +317,5 @@ labelingRoutes.get('/labelings/:id/progress', requireTeacher, async (c) => {
         }
       }),
     })),
-  } satisfies LabelingProgress)
+  })
 })

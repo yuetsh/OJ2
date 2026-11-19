@@ -30,6 +30,8 @@ interface Route {
   method: string
   path: string
   file: string
+  /** 走接口表注册的（endpoint.ts） */
+  typed: boolean
 }
 
 function walk(dir: string, out: string[] = []) {
@@ -75,17 +77,28 @@ function collect(): Route[] {
     const text = readFileSync(file, 'utf8')
     // 直接注册的路由和嵌套挂载（`router.route("/", child)`）放在一起按出现位置排序：
     // 子路由挂在哪个位置，它的路由就在哪个位置参与匹配
-    const pattern = new RegExp(
-      `${router}\\.(get|post|put|delete|patch)\\(\\s*['"]([^'"]+)['"]|${router}\\.route\\(\\s*['"]([^'"]*)['"]\\s*,\\s*(\\w+)\\s*\\)`,
-      'g',
-    )
-    return [...text.matchAll(pattern)].flatMap((m) => {
+    // 接口表的写法（endpoint.ts）：`const route = endpoints(xxxRoutes, '/admin')` 之后
+    // `route('GET /admin/xxx', …)`，键里的路径带着前缀，注册时去掉
+    const typed = new RegExp(`const (\\w+) = endpoints\\(${router}(?:\\s*,\\s*['"]([^'"]*)['"])?\\)`).exec(text)
+    const routeFn = typed?.[1]
+    const keyPrefix = typed?.[2] ?? ''
+    const alternatives = [
+      `${router}\\.(get|post|put|delete|patch)\\(\\s*['"]([^'"]+)['"]`,
+      `${router}\\.route\\(\\s*['"]([^'"]*)['"]\\s*,\\s*(\\w+)\\s*\\)`,
+      routeFn ? `\\b${routeFn}\\(\\s*['"](GET|POST|PUT|DELETE|PATCH) ([^'"]+)['"]` : null,
+    ].filter(Boolean)
+    const pattern = new RegExp(alternatives.join('|'), 'g')
+    return [...text.matchAll(pattern)].flatMap((m): Route[] => {
       if (m[4]) return routesOf(m[4], prefix + m[3]!)
+      const typedRoute = m[5] !== undefined
+      const method = typedRoute ? m[5]! : m[1]!.toUpperCase()
+      const raw = typedRoute ? m[6]!.slice(keyPrefix.length) : m[2]!
       return [
         {
-          method: m[1]!.toUpperCase(),
-          path: (prefix + m[2]!).replace(/\/+/g, '/').replace(/\/$/, '') || '/',
+          method,
+          path: (prefix + raw).replace(/\/+/g, '/').replace(/\/$/, '') || '/',
           file: file.replace(SRC + '/', ''),
+          typed: typedRoute,
         },
       ]
     })
@@ -118,9 +131,24 @@ for (let i = 0; i < routes.length; i++) {
 }
 
 console.log(`按注册顺序检查了 ${routes.length} 条路由`)
-if (hits.length === 0) {
-  console.log('✓ 没有路由被遮蔽')
+
+// 接口表里的键都得有人注册：前端照着表发请求，表里有、后端没有就是 404。
+// 键是契约里的类型，运行时拿不到，所以照样读源码（各领域文件里 `'方法 路径': {` 这样的行）
+const CONTRACT = resolve(SRC, '../../../packages/contract/src')
+const contractKeys = walk(CONTRACT).flatMap((file) =>
+  [...readFileSync(file, 'utf8').matchAll(/^\s*'((?:GET|POST|PUT|DELETE|PATCH) \/[^']*)': \{/gm)].map((m) => m[1]!),
+)
+const registered = new Set(routes.filter((r) => r.typed).map((r) => `${r.method} ${r.path.replace(/^\/api/, '')}`))
+const orphans = contractKeys.filter((key) => !registered.has(key))
+const typedCount = routes.filter((r) => r.typed).length
+console.log(`接口表：${typedCount} 条已迁，${routes.length - typedCount} 条还是老写法（success / api.get<T>）`)
+
+if (hits.length === 0 && orphans.length === 0) {
+  console.log('✓ 没有路由被遮蔽，接口表里的键都注册了')
   process.exit(0)
+}
+for (const key of orphans) {
+  console.log(`\n⚠ 接口表里有 ${key}，后端没有用这个键注册（endpoints(...) 的 route）`)
 }
 for (const [first, second] of hits) {
   console.log(`\n⚠ ${second.method} ${second.path}  （${second.file}）`)
