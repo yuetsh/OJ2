@@ -31,6 +31,11 @@ const NAMES: Record<string, string> = {
   'lint.unclosedQuote': '引号没配对',
 }
 
+/** 给人看的名字；没收录的（新加了规则没补名字）是 undefined */
+export function mistakeName(situation: string): string | undefined {
+  return NAMES[situation]
+}
+
 /** 合并成给人看的清单，次数多的在前 */
 export function mistakeList(mistakes: MascotMistakes) {
   const totals = new Map<string, number>()

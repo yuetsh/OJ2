@@ -390,6 +390,12 @@ export const admins: RouteRecordRaw = {
       meta: { requiresTeacherAdmin: true },
     },
     {
+      path: 'mascot',
+      name: 'admin mascot',
+      component: () => import('admin/mascot/index.vue'),
+      meta: { requiresTeacherAdmin: true },
+    },
+    {
       path: 'analytics/trend',
       name: 'admin grade trend',
       component: () => import('admin/analytics/trend.vue'),

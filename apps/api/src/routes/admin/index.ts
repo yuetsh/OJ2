@@ -11,6 +11,7 @@ import { adminDataAnalysisRoutes } from './data-analysis'
 import { adminLabelingRoutes } from './labeling'
 import { adminLearnRoutes } from './learn'
 import { adminLessonRoutes } from './lesson'
+import { adminMascotRoutes } from './mascot'
 import { adminModelTrainingRoutes } from './model-training'
 import { adminProblemRoutes } from './problem'
 import { adminProblemSetRoutes } from './problemset'
@@ -38,6 +39,7 @@ adminRoutes.route('/', adminDataAnalysisRoutes)
 adminRoutes.route('/', adminLabelingRoutes)
 adminRoutes.route('/', adminLearnRoutes)
 adminRoutes.route('/', adminLessonRoutes)
+adminRoutes.route('/', adminMascotRoutes)
 adminRoutes.route('/', adminModelTrainingRoutes)
 adminRoutes.route('/', adminProblemRoutes)
 adminRoutes.route('/', adminProblemSetRoutes)

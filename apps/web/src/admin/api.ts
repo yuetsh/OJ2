@@ -715,6 +715,11 @@ export function getStuckProblemDetail(id: number, params: { className?: string; 
   return api.get<StuckProblemDetail>(`admin/problem-analytics/stuck/${id}`, { params })
 }
 
+// 小鲸鱼：start 是时间段的起点（ISO），不给就是从有记录那天起
+export function getMascotStats(params: { start?: string }) {
+  return api.get<AdminMascotStats>('admin/mascot/stats', { params })
+}
+
 export function getLearnBoard(params: { type: 'python' | 'c'; className?: string }) {
   return api.get<LearnBoard>('admin/learn-analytics/board', { params })
 }
@@ -760,6 +765,7 @@ export function getPinnedAIReports() {
 
 // ==================== 成就 ====================
 
+import type { AdminMascotStats } from '@oj2/contract'
 import type { AdminAchievement, AchievementMetric as MetricOption, AdminUserRank } from '@oj2/contract'
 export type { AdminAchievement, MetricOption }
 

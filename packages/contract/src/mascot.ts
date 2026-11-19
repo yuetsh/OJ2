@@ -295,3 +295,61 @@ export function mascotFestival(ms = Date.now()): MascotFestivalOutfit | null {
   return null
 }
 export type MascotFestivalOutfit = Extract<MascotOutfit, `festival-${string}`>
+
+/**
+ * 后台「小鲸鱼」页把她主动说的话分成几类看有没有人理（situation 按前缀归类，见 routes/admin/mascot.ts）。
+ * 指错（lint.*、中文标点）不在这里：学生改代码就是理了她，不会去点她，单独在 mistakes 里按人数看
+ */
+export const MASCOT_SPEECH_GROUPS = ['cheer', 'help', 'chat', 'ask', 'daily', 'collect'] as const
+/** 后台「小鲸鱼」页「学生拿她干什么」那几行，顺序就是显示顺序 */
+export const MASCOT_PLAY_KEYS = ['open', 'action', 'pat', 'pester', 'sulk', 'move', 'peek', 'fling', 'shake', 'tickle', 'feed', 'dress', 'answer'] as const
+
+/**
+ * 后台「小鲸鱼」（GET /admin/mascot/stats?start=）：学生拿她干什么、她说的话有没有人理、她指出过哪些错。
+ * 只算学生（STUDENT_ROLES），老师自己点的不算。`start` 不给就是从有记录那天起。
+ * 「碰过她」= 对她做过事（点开、按按钮、摸、拖、甩、喂、换衣服、回答），跑例子、举手不算
+ */
+export const adminMascotStatsSchema = z.object({
+  /** 这段时间碰过她的学生 */
+  touched: z.number().int(),
+  /** 这段时间交过题的学生：「碰过她的占几成」拿它当分母 */
+  active: z.number().int(),
+  /** 每天（东八区）碰过她的学生、交过题的学生，没人的那天也有一行 */
+  daily: z.array(z.object({ day: z.string(), touched: z.number().int(), active: z.number().int() })),
+  /** 各种玩法的次数、人数，key 是 MASCOT_PLAY_KEYS 之一 */
+  plays: z.array(z.object({ key: z.enum(MASCOT_PLAY_KEYS), count: z.number().int(), users: z.number().int() })),
+  /** 她主动说的话（speak）：说了几次、对几个人说过、说完 1 分钟内学生理了她（点她、按按钮、摸、喂、回答）的次数 */
+  speech: z.array(z.object({ group: z.enum(MASCOT_SPEECH_GROUPS), said: z.number().int(), users: z.number().int(), answered: z.number().int() })),
+  /** 点开时她给的按钮，按了几次、几个人按过，多的在前，最多 12 个 */
+  buttons: z.array(z.object({ label: z.string(), count: z.number().int(), users: z.number().int() })),
+  /**
+   * 她指出过的代码错误，一人一种一行（situation 同 mascotMistakesSchema，名字由前台对；
+   * 几种 situation 说的是同一种错，前台合并时要按人去重，所以不在后端先数人数）
+   */
+  mistakes: z.array(z.object({ situation: z.string(), userId: z.number().int(), count: z.number().int() })),
+  /** 换过的衣服（MASCOT_OUTFITS 之一）：换了几次、几个人换过 */
+  outfits: z.array(z.object({ outfit: z.string(), count: z.number().int(), users: z.number().int() })),
+  /** 按班：这段时间交过题的学生、碰过她的、点开几次、喂了几条。两样都是 0 的班不出 */
+  classes: z.array(
+    z.object({
+      className: z.string().nullable(),
+      active: z.number().int(),
+      touched: z.number().int(),
+      opens: z.number().int(),
+      fed: z.number().int(),
+    }),
+  ),
+  /** 跟她最熟的 10 个学生：这段时间有几天碰过她，次数都是这段时间的；见过的样子不分时间段 */
+  regulars: z.array(
+    z.object({
+      username: z.string(),
+      className: z.string().nullable(),
+      days: z.number().int(),
+      opens: z.number().int(),
+      pats: z.number().int(),
+      fed: z.number().int(),
+      poses: z.number().int(),
+    }),
+  ),
+})
+export type AdminMascotStats = z.infer<typeof adminMascotStatsSchema>

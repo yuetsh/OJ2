@@ -115,6 +115,7 @@ const NAV: NavGroup[] = [
         role: 'teacher',
       },
       { label: '自学情况', icon: 'ph:student', path: '/admin/learn', role: 'teacher' },
+      { label: '小鲸鱼', icon: 'ph:fish-simple', path: '/admin/mascot', role: 'teacher' },
       {
         label: 'AI 报告',
         icon: 'ph:sparkle',
