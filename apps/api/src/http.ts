@@ -1,10 +1,6 @@
 import type { Context } from 'hono'
 import type { z } from 'zod'
 
-export function success<T>(c: Context, data: T, status = 200) {
-  return c.json({ data }, status as 200)
-}
-
 declare const failureBrand: unique symbol
 /** `failure()` 回的响应。接口表里的 handler（endpoint.ts）只能回它或者 `ok()` 造的，见那边 */
 export type Failure = Response & { readonly [failureBrand]: true }

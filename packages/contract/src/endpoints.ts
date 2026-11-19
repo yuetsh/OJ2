@@ -11,8 +11,7 @@
  * 请求体、返回值都跟着键走）。原来前端是 `api.get<T>('路径')` 手配，路径拼错、T 配错 tsc 都不管。
  *
  * 各领域在自己的文件里写一个 `XxxEndpoints` 接口，再在下面 `Endpoints` 里并进来（`A & B & …`）。
- * 还没迁过来的接口不在表里，照旧走 `success()` / `api.get<T>()`；
- * `check:routes` 会报还剩多少条没迁、以及表里有却没注册的键。
+ * 后端所有路由都从这里注册；`check:routes` 见到不走接口表的路由、或者表里有却没注册的键，都会报错。
  */
 import type {
   AdminLearnEndpoints,

@@ -38,7 +38,7 @@ handler。阶段 4 真实发生过一次，两个教师用的分析端点被吃�
 
 加完路由跑 `bun run --filter '@oj2/api' check:routes`。
 
-## 新接口走接口表
+## 接口一律走接口表
 
 键是 `'方法 路径'`（如 `'GET /labelings/:id'`），约定（response / body / query）写在契约各领域文件的
 `XxxEndpoints` 里、并进 `packages/contract/src/endpoints.ts` 的 `Endpoints`。后端这样注册：
@@ -52,12 +52,18 @@ route('GET /labelings/:id', optionalAuth, async (c, ok) => {
 ```
 
 handler 只能回 `ok()` / `failure()`（标了 `RawResponse` 的除外）。前端用同一个键 `call(...)`。
-2026-11-19 只迁了「数据标注」一个模块，其余还是 `success(c, x satisfies T)` 的老写法，
-`check:routes` 会报已迁 / 未迁条数，以及表里有却没注册的键。
+全部 251 条 2026-11-19 迁完，`success()` 已经删了；`check:routes` 见到 `xxxRoutes.get(...)` 这种
+老写法、或者表里有却没注册的键，都会报错。
+
+- 比赛那几个路由器是 `Hono<ContestEnv>`，`endpoints()` 跟着它走，`c.get('contest')` 直接拿。
+- handler 的第二个参数叫 `ok`，handler 里别再起同名局部变量。
+- **`ok()` 只对字面量做多余字段检查**：`ok(rows.map(serialize))` 这种传变量的，`serialize` 多回一个
+  字段 tsc 不报（结构类型）。列表要比详情少字段的，在 map 里逐个字段写、带 `satisfies 列表项类型`
+  —— 后台公告列表就是这么把 8MB 正文漏发下去的。
 
 ## 出参不 `parse`，用 `satisfies`
 
-**后端的响应一律 `satisfies XxxType`，不要写 `xxxSchema.parse({...})`。** 出参是后端自己刚
+**后端的响应一律经 `ok()`（或 `satisfies XxxType`），不要写 `xxxSchema.parse({...})`。** 出参是后端自己刚
 拼出来的字面量，TS 已经在编译期校验过；再 parse 一遍拿不到任何新信息，唯一可能失败的输入是
 **库里的历史数据**，而失败的代价是 500 —— 这条规矩是被四次这样的线上故障换来的。
 

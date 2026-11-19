@@ -141,11 +141,15 @@ const contractKeys = walk(CONTRACT).flatMap((file) =>
 const registered = new Set(routes.filter((r) => r.typed).map((r) => `${r.method} ${r.path.replace(/^\/api/, '')}`))
 const orphans = contractKeys.filter((key) => !registered.has(key))
 const typedCount = routes.filter((r) => r.typed).length
-console.log(`接口表：${typedCount} 条已迁，${routes.length - typedCount} 条还是老写法（success / api.get<T>）`)
+const untyped = routes.filter((r) => !r.typed)
+console.log(`接口表：${routes.length} 条路由里 ${typedCount} 条从接口表注册`)
 
-if (hits.length === 0 && orphans.length === 0) {
+if (hits.length === 0 && orphans.length === 0 && untyped.length === 0) {
   console.log('✓ 没有路由被遮蔽，接口表里的键都注册了')
   process.exit(0)
+}
+for (const r of untyped) {
+  console.log(`\n⚠ ${r.method} ${r.path}  （${r.file}）没走接口表：改成 endpoints(...) 的 route('方法 路径', …)，约定写进契约`)
 }
 for (const key of orphans) {
   console.log(`\n⚠ 接口表里有 ${key}，后端没有用这个键注册（endpoints(...) 的 route）`)
