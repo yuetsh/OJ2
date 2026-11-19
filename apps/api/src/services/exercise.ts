@@ -41,8 +41,8 @@ export function exerciseDataError(type: ExerciseType, data: Record<string, unkno
     case 'fill': {
       const code = typeof data.code === 'string' ? data.code : ''
       if (!code.trim()) return '填空题的代码不能为空'
-      // 学生端按 /\{\{([^}]+)\}\}/g 抠空位（ExerciseFill.vue），没有标记就没有空位
-      if (!/\{\{[^}]+\}\}/.test(code)) {
+      // 学生端按 /\{\{([^{}]+)\}\}/g 抠空位（ExerciseFill.vue），没有标记就没有空位
+      if (!/\{\{[^{}]+\}\}/.test(code)) {
         return '填空题的代码里没有空位，用 {{答案}} 标记，多个合法答案用 | 分隔'
       }
       return null

@@ -20,7 +20,9 @@ const segments = computed<Segment[]>(() => {
   const holes: { from: number; to: number }[] = []
   let code = ''
   let last = 0
-  for (const m of data.value.code.matchAll(/\{\{([^}]+)\}\}/g)) {
+  // 空里不许有花括号：f-string 的 `{{{room}}}` 要抠成「{」+ 空(room) +「}」，
+  // 写成 [^}]+ 会从第一个 { 起抠，答案变成不配对的 `{room`
+  for (const m of data.value.code.matchAll(/\{\{([^{}]+)\}\}/g)) {
     const answers = m[1].split('|')
     code += data.value.code.slice(last, m.index)
     holes.push({ from: code.length, to: code.length + answers[0].length })

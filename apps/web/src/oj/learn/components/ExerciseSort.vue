@@ -4,6 +4,7 @@ import type { Exercise, ExerciseSortData } from 'utils/types'
 import { shuffle } from '../composables/useShuffle'
 import { highlightLines } from 'shared/highlight'
 import { useBreakpoints } from 'shared/composables/breakpoints'
+import { sameEffect } from '../sortOrder'
 
 const props = defineProps<{ exercise: Exercise; lang?: string }>()
 const emit = defineEmits<{
@@ -18,11 +19,21 @@ type LineItem = { originalIdx: number; text: string }
 const lines = ref<LineItem[]>([])
 const submitted = ref(false)
 
+/** 和原文跑出来一定一样的顺序都算对（互不相干的两行谁先谁后都行），判法见 sortOrder.ts */
+function isSolved(items: LineItem[]) {
+  return sameEffect(
+    data.value.lines,
+    items.map((item) => item.text),
+    props.lang,
+  )
+}
+
 function init() {
-  const shuffled = shuffle(data.value.lines.map((text, idx) => ({ originalIdx: idx, text })))
-  // 打乱后若恰好与原顺序一致，交换前两项，避免一进入就是已解出状态
-  const isCorrect = shuffled.every((item, i) => item.originalIdx === i)
-  if (isCorrect && shuffled.length > 1) {
+  const items = data.value.lines.map((text, idx) => ({ originalIdx: idx, text }))
+  // 打乱后若恰好已经是对的，再洗几次，避免一进入就是已解出状态；实在洗不开就交换前两项
+  let shuffled = shuffle(items)
+  for (let tries = 0; tries < 20 && shuffled.length > 1 && isSolved(shuffled); tries++) shuffled = shuffle(items)
+  if (shuffled.length > 1 && shuffled.every((item, i) => item.originalIdx === i)) {
     ;[shuffled[0], shuffled[1]] = [shuffled[1], shuffled[0]]
   }
   lines.value = shuffled
@@ -69,10 +80,11 @@ function onLineClick(idx: number) {
 
 function lineStatus(idx: number): 'correct' | 'wrong' | 'default' {
   if (!submitted.value) return 'default'
+  if (allCorrect.value) return 'correct'
   return lines.value[idx].originalIdx === idx ? 'correct' : 'wrong'
 }
 
-const allCorrect = computed(() => lines.value.every((item, i) => item.originalIdx === i))
+const allCorrect = computed(() => isSolved(lines.value))
 
 function submit() {
   submitted.value = true

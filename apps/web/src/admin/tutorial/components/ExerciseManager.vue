@@ -222,7 +222,7 @@ function buildData(): Record<string, unknown> | null {
     }
     // 学生端按 {{...}} 抠空位，没有标记就是一段谁也做不了的代码，
     // 而老师这边看不出任何异样 —— 这是这个编辑器以前唯一完全不校验的题型
-    if (!/\{\{[^}]+\}\}/.test(fillCode.value)) {
+    if (!/\{\{[^{}]+\}\}/.test(fillCode.value)) {
       message.error('代码里没有空位，用 {{答案}} 标记，多个合法答案用 | 分隔')
       return null
     }
