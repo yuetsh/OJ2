@@ -16,18 +16,20 @@
  * problem.ts 先注册的 `/problems/:id` 会把它整个吃掉（以前真发生过，见 git 历史）。
  */
 
-import { NO_CLASS, STUDENT_ROLES, type StuckProblem, type StuckProblemDetail, type GradeTrend } from '@oj2/contract'
+import { NO_CLASS, STUDENT_ROLES, type StuckProblem, type GradeTrend } from '@oj2/contract'
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm'
 import { Hono } from 'hono'
 
 import { requireTeacher, type AppEnv } from '../../auth/middleware'
 import { db, schema } from '../../db'
-import { failure, success } from '../../http'
+import { endpoints } from '../../endpoint'
+import { failure } from '../../http'
 import { JudgeStatus } from '../../judge/status'
 import { schoolYearOf } from '../../time'
 import { queryInteger } from '../helpers'
 
 export const adminAnalyticsRoutes = new Hono<AppEnv>()
+const route = endpoints(adminAnalyticsRoutes, '/admin')
 
 const ACCEPTED = sql.join([JudgeStatus.ACCEPTED, JudgeStatus.AST_CHECK_FAILED], sql`, `)
 const NOT_COUNTED = sql.join([JudgeStatus.PENDING, JudgeStatus.JUDGING, JudgeStatus.SYSTEM_ERROR], sql`, `)
@@ -93,7 +95,7 @@ async function knowledgeTags(problemIds: number[]) {
 
 // ---------------------------------------------------------------- 卡点：每道题一行
 
-adminAnalyticsRoutes.get('/problem-analytics/stuck', requireTeacher, async (c) => {
+route('GET /admin/problem-analytics/stuck', requireTeacher, async (c, ok) => {
   const className = c.req.query('className')?.trim() || undefined
   const start = parseStart(c.req.query('start'))
   const rows = await db.execute<{
@@ -125,8 +127,7 @@ adminAnalyticsRoutes.get('/problem-analytics/stuck', requireTeacher, async (c) =
     group by p.id
   `)
   const tags = await knowledgeTags(rows.map((row) => row.id))
-  return success(
-    c,
+  return ok(
     rows.map(
       (row) =>
         ({
@@ -145,7 +146,7 @@ adminAnalyticsRoutes.get('/problem-analytics/stuck', requireTeacher, async (c) =
 
 // ---------------------------------------------------------------- 卡点：一道题
 
-adminAnalyticsRoutes.get('/problem-analytics/stuck/:id', requireTeacher, async (c) => {
+route('GET /admin/problem-analytics/stuck/:id', requireTeacher, async (c, ok) => {
   const id = queryInteger(c.req.param('id'), 0, { min: 1 })
   const [problem] = await db
     .select({
@@ -211,7 +212,7 @@ adminAnalyticsRoutes.get('/problem-analytics/stuck/:id', requireTeacher, async (
     `),
     knowledgeTags([id]),
   ])
-  return success(c, {
+  return ok({
     problem: { ...problem, tags: tags.get(id) ?? [] },
     students: students.map((row) => ({
       username: row.username,
@@ -225,7 +226,7 @@ adminAnalyticsRoutes.get('/problem-analytics/stuck/:id', requireTeacher, async (
     })),
     errors: errors.map((row) => ({ result: row.result, count: row.count })),
     history: history.map((row) => ({ year: row.year, users: row.users, firstTry: row.first_try })),
-  } satisfies StuckProblemDetail)
+  })
 })
 
 // ---------------------------------------------------------------- 年度趋势：这届和往届比
@@ -251,7 +252,7 @@ type GradeSide = GradeTrend['problems'][number]['mine']
  * 同期两边 73% / 75%，全部记录一比成了 73% / 82%。起点按人不按日历：各届开始做题的时间
  * 不一样（23 级入学就做、25 级第二年才做），对「去年同期」是对不上的。
  */
-adminAnalyticsRoutes.get('/problem-analytics/grades', requireTeacher, async (c) => {
+route('GET /admin/problem-analytics/grades', requireTeacher, async (c, ok) => {
   const [cells, starts] = await Promise.all([
     db.execute<{
       problem_id: number
@@ -338,7 +339,7 @@ adminAnalyticsRoutes.get('/problem-analytics/grades', requireTeacher, async (c) 
         )
     : []
   const byId = new Map(titles.map((row) => [row.id, row]))
-  return success(c, {
+  return ok({
     grades,
     grade,
     compare: other,
@@ -347,5 +348,5 @@ adminAnalyticsRoutes.get('/problem-analytics/grades', requireTeacher, async (c) 
       const problem = byId.get(row.id)
       return problem ? [{ ...problem, mine: row.mine, theirs: row.theirs }] : []
     }),
-  } satisfies GradeTrend)
+  })
 })

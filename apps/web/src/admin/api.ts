@@ -16,54 +16,31 @@ import type {
   AddContestProblemRequest,
   ChallengeInput,
   ChallengeSuggestionsResponse,
-  BatchProblemTagRequest,
-  BatchProblemVisibleRequest,
-  CheckUsernamesRequest,
   CreateAchievementRequest,
-  CreateAnnouncementRequest,
   CreateContestRequest,
   CreateProblemRequest,
-  GenerateFlowchartRequest,
   GenerateSqlTestCaseRequest,
   ImportUsersRequest,
   MakeProblemPublicRequest,
-  RenameTagRequest,
   ReorderContestProblemsRequest,
-  SetTagCategoryRequest,
   SqlPreviewRequest,
   UpdateAchievementRequest,
   UpdateAcmHelperRequest,
-  UpdateAnnouncementRequest,
   UpdateContestRequest,
   UpdateProblemRequest,
-  UpdateUserRequest,
-  UpdateWebsiteConfigRequest,
 } from '@oj2/contract'
 import api, { call } from 'utils/api'
 import { toAdminProblemRow } from 'admin/transforms'
 import type {
-  BatchProblemTagResponse,
   GenerateSqlTestCaseResponse,
-  RenameTagResponse,
   SqlTestCaseScript,
   AdminAiReport,
   AdminAiReportList,
-  StuckProblem,
-  StuckProblemDetail,
-  GradeTrend,
   AdminContestList,
-  AdminUser,
-  AdminUserList,
-  DashboardInfo,
-  JudgeServerList,
   OrphanImage,
-  OrphanTestCase,
   AdminProblem,
   AdminProblemList,
-  AdminTag,
-  AdminAnnouncement,
   AnnouncementEdit,
-  AdminAnnouncementListItem,
   BlankContest,
   BlankProblem,
   AdminContest,
@@ -77,23 +54,16 @@ import type {
   TutorialEdit,
   TagCategory,
 } from 'utils/types'
-import type {
-  AstCheckRequest,
-  AstCheckResponse,
-  GenerateTestInputsRequest,
-  GenerateTestInputsResponse,
-  TestCaseFiles,
-  CheckUsernamesResponse,
-} from '@oj2/contract'
+import type { AstCheckRequest, AstCheckResponse, GenerateTestInputsRequest, GenerateTestInputsResponse, TestCaseFiles } from '@oj2/contract'
 
 export function getBaseInfo() {
-  return api.get<DashboardInfo>('admin/dashboard')
+  return call('GET /admin/dashboard')
 }
 
 /** 后台首页「抽一个人」：从这个班（班号）随机拿 10 个显示用的名字 */
 export function randomUser10(classroom: string) {
-  return api.get<string[]>('admin/random-usernames', {
-    params: { classroom },
+  return call('GET /admin/random-usernames', {
+    query: { classroom },
   })
 }
 
@@ -130,10 +100,9 @@ export async function getProblemList(
 
 /** 勾了几道，一次让学生看得到 / 藏起来 */
 export function batchSetProblemVisible(problemIds: number[], visible: boolean) {
-  return api.post<{ problemCount: number }>('admin/problems/batch-visible', {
-    problemIds,
-    visible,
-  } satisfies BatchProblemVisibleRequest)
+  return call('POST /admin/problems/batch-visible', {
+    body: { problemIds, visible },
+  })
 }
 
 // 比赛「从题库中选择」用：列所有可见的公开题，不只是自己创建的
@@ -163,13 +132,13 @@ export function editProblem(problem: AdminProblem | BlankProblem) {
 }
 
 export function toggleProblemVisible(problemID: number) {
-  return api.put<{ visible: boolean }>(`admin/problems/${problemID}/visibility`)
+  return call('PUT /admin/problems/:id/visibility', { path: { id: problemID } })
 }
 
 export function generateFlowchartFromPythonCode(python: string) {
-  return api.post<{ doc: Record<string, unknown> }>('admin/problems/flowchart', {
-    python,
-  } satisfies GenerateFlowchartRequest)
+  return call('POST /admin/problems/flowchart', {
+    body: { python },
+  })
 }
 
 export function getProblem(id: string | number) {
@@ -178,35 +147,34 @@ export function getProblem(id: string | number) {
 
 // 标签管理
 export function getTagAdminList(keyword = '') {
-  return api.get<AdminTag[]>('admin/problem-tags', { params: { keyword } })
+  return call('GET /admin/problem-tags', { query: { keyword } })
 }
 
 export function renameTag(id: number, name: string) {
-  return api.put<RenameTagResponse>(`admin/problem-tags/${id}`, { name } satisfies RenameTagRequest)
+  return call('PUT /admin/problem-tags/:id', { path: { id }, body: { name } })
 }
 
 export function setTagCategory(id: number, category: TagCategory) {
-  return api.put<null>(`admin/problem-tags/${id}/category`, {
-    category,
-  } satisfies SetTagCategoryRequest)
+  return call('PUT /admin/problem-tags/:id/category', {
+    path: { id },
+    body: { category },
+  })
 }
 
 export function deleteTag(id: number) {
-  return api.delete(`admin/problem-tags/${id}`)
+  return call('DELETE /admin/problem-tags/:id', { path: { id } })
 }
 
 export function batchTagProblems(problemIds: number[], tagNames: string[], action: 'add' | 'remove') {
-  return api.post<BatchProblemTagResponse>('admin/problems/batch-tag', {
-    problemIds,
-    tagNames,
-    action,
-  } satisfies BatchProblemTagRequest)
+  return call('POST /admin/problems/batch-tag', {
+    body: { problemIds, tagNames, action },
+  })
 }
 
 // 用户排名（后台版，无 100 名上限；公开榜单是 oj/api.ts 的 getRank）
 export function getAdminUserRank(offset: number, limit: number, keyword: string) {
-  return api.get<AdminUserRank>('admin/rankings/users', {
-    params: { offset, limit, keyword },
+  return call('GET /admin/rankings/users', {
+    query: { offset, limit, keyword },
   })
 }
 
@@ -220,8 +188,8 @@ export function getUserList(
   /** 班级，NO_CLASS 是「没填班级」 */
   className = '',
 ) {
-  return api.get<AdminUserList>('admin/users', {
-    params: {
+  return call('GET /admin/users', {
+    query: {
       offset,
       limit,
       keyword,
@@ -235,44 +203,44 @@ export function getUserList(
 /** 批量建号之前查重：这些用户名哪些已经有了 */
 /** 批量建号查重：这个班里已经有的同名账号，和每个名字会建成的用户名 */
 export function checkUsernames(className: string, names: string[]) {
-  return api.post<CheckUsernamesResponse>('admin/users/check', {
-    className,
-    names,
-  } satisfies CheckUsernamesRequest)
+  return call('POST /admin/users/check', {
+    body: { className, names },
+  })
 }
 
 // 编辑用户
 export function editUser(user: AdminUserForm) {
-  return api.put<AdminUser>(`admin/users/${user.id}`, {
-    username: user.username,
-    // 库里 email 没有空的（2026-10 核过），响应类型是 nullable 只因为列可空
-    email: user.email ?? '',
-    adminType: toAdminType(user.adminType),
-    problemPermission: toProblemPermission(user.problemPermission),
-    realName: user.realName ?? null,
-    className: user.className ?? null,
-    isDisabled: user.isDisabled,
-    password: user.password ?? '',
-  } satisfies UpdateUserRequest)
+  return call('PUT /admin/users/:id', {
+    path: { id: user.id },
+    body: {
+      username: user.username,
+      // 库里 email 没有空的（2026-10 核过），响应类型是 nullable 只因为列可空
+      email: user.email ?? '',
+      adminType: toAdminType(user.adminType),
+      problemPermission: toProblemPermission(user.problemPermission),
+      realName: user.realName ?? null,
+      className: user.className ?? null,
+      isDisabled: user.isDisabled,
+      password: user.password ?? '',
+    },
+  })
 }
 
 // 重置用户密码，返回新密码
 export async function resetPassword(userID: number) {
-  const res = await api.post<{ password: string }>(`admin/users/${userID}/reset-password`)
+  const res = await call('POST /admin/users/:id/reset-password', { path: { id: userID } })
   return res.password
 }
 
 // 导入用户
 /** 批量建号。addedClasses：这批里的新班级，后端已经顺手加进了班级列表 */
 export function importUsers(users: ImportUsersRequest['users']) {
-  return api.post<{ imported: number; addedClasses: string[] }>('admin/users', {
-    users,
-  } satisfies ImportUsersRequest)
+  return call('POST /admin/users', { body: { users } })
 }
 
 // 批量删除用户
 export function deleteUsers(userIDs: number[]) {
-  return api.delete('admin/users', { data: { ids: userIDs } })
+  return call('DELETE /admin/users', { body: { ids: userIDs } })
 }
 
 export function getContestList(offset = 0, limit = 10, keyword: string) {
@@ -285,11 +253,7 @@ export function getContestList(offset = 0, limit = 10, keyword: string) {
 export async function uploadImage(file: File): Promise<string> {
   const form = new window.FormData()
   form.append('image', file)
-  const res = await api.post<{
-    success: boolean
-    filePath: string
-    msg: string
-  }>('admin/upload-image', form)
+  const res = await call('POST /admin/upload-image', { body: form })
   return res.success ? res.filePath : ''
 }
 
@@ -436,60 +400,60 @@ export function reorderContestProblems(contestID: string, problemIds: number[]) 
 }
 
 export function getWebsite() {
-  return api.get<WebsiteConfig>('admin/website')
+  return call('GET /admin/website')
 }
 
 export function editWebsite(data: WebsiteConfig) {
-  return api.post<WebsiteConfig>('admin/website', data satisfies UpdateWebsiteConfigRequest)
+  return call('POST /admin/website', { body: data })
 }
 
 export function listInvalidTestcases() {
-  return api.get<OrphanTestCase[]>('admin/orphan-test-cases')
+  return call('GET /admin/orphan-test-cases')
 }
 
 export function pruneInvalidTestcases(id?: string) {
-  return api.delete('admin/orphan-test-cases', { params: { id } })
+  return call('DELETE /admin/orphan-test-cases', { query: { id } })
 }
 
 export function listOrphanImages() {
-  return api.get<OrphanImage[]>('admin/orphan-images')
+  return call('GET /admin/orphan-images')
 }
 
 /** 不带参数是全删；带 folder 只删那个目录的，再带 name 只删一张 */
 export function pruneOrphanImages(target?: Pick<OrphanImage, 'folder'> & { name?: string }) {
-  return api.delete<{ deleted: number }>('admin/orphan-images', { params: target })
+  return call('DELETE /admin/orphan-images', { query: target })
 }
 
 export function getJudgeServer() {
-  return api.get<JudgeServerList>('admin/judge-servers')
+  return call('GET /admin/judge-servers')
 }
 
 export function deleteJudgeServer(hostname: string) {
-  return api.delete(`admin/judge-servers/${encodeURIComponent(hostname)}`)
+  return call('DELETE /admin/judge-servers/:hostname', { path: { hostname } })
 }
 
 export function getAnnouncementList(offset = 0, limit = 10) {
-  return api.get<{ results: AdminAnnouncementListItem[]; total: number }>('admin/announcements', {
-    params: { offset, limit },
+  return call('GET /admin/announcements', {
+    query: { offset, limit },
   })
 }
 
 export function getAnnouncement(id: number) {
-  return api.get<AdminAnnouncement>(`admin/announcements/${id}`)
+  return call('GET /admin/announcements/:id', { path: { id } })
 }
 
 export function deleteAnnouncement(id: number) {
-  return api.delete(`admin/announcements/${id}`)
+  return call('DELETE /admin/announcements/:id', { path: { id } })
 }
 
 export function editAnnouncement(announcement: AnnouncementEdit) {
   const { id, ...body } = announcement
-  return api.put<AdminAnnouncement>(`admin/announcements/${id}`, body satisfies UpdateAnnouncementRequest)
+  return call('PUT /admin/announcements/:id', { path: { id }, body })
 }
 
 export function createAnnouncement(announcement: AnnouncementEdit) {
   const { id: _id, ...body } = announcement
-  return api.post<AdminAnnouncement>('admin/announcements', body satisfies CreateAnnouncementRequest)
+  return call('POST /admin/announcements', { body })
 }
 
 export function getTutorialList() {
@@ -665,16 +629,16 @@ export function deleteProblemSetBadge(problemSetId: number, badgeId: number) {
 
 // 卡点分析：start 是时间段的起点（ISO），不给就是全部时间
 export function getStuckProblems(params: { className?: string; start?: string }) {
-  return api.get<StuckProblem[]>('admin/problem-analytics/stuck', { params })
+  return call('GET /admin/problem-analytics/stuck', { query: params })
 }
 
 export function getStuckProblemDetail(id: number, params: { className?: string; start?: string }) {
-  return api.get<StuckProblemDetail>(`admin/problem-analytics/stuck/${id}`, { params })
+  return call('GET /admin/problem-analytics/stuck/:id', { path: { id }, query: params })
 }
 
 // 小鲸鱼：start 是时间段的起点（ISO），不给就是从有记录那天起
 export function getMascotStats(params: { start?: string }) {
-  return api.get<AdminMascotStats>('admin/mascot/stats', { params })
+  return call('GET /admin/mascot/stats', { query: params })
 }
 
 export function getLearnBoard(params: { type: 'python' | 'c'; className?: string }) {
@@ -694,7 +658,7 @@ export function getLearnStudent(userId: number, params: { type: 'python' | 'c' }
 }
 
 export function getGradeTrend(params: { grade?: string; compare?: string }) {
-  return api.get<GradeTrend>('admin/problem-analytics/grades', { params })
+  return call('GET /admin/problem-analytics/grades', { query: params })
 }
 
 // AI 学习分析报告
@@ -720,11 +684,11 @@ export function getPinnedAIReports() {
 
 // ==================== 成就 ====================
 
-import type { AdminMascotStats } from '@oj2/contract'
-import type { AdminAchievement, AchievementMetric as MetricOption, AdminUserRank } from '@oj2/contract'
+import type { AdminAchievement, AchievementMetric as MetricOption } from '@oj2/contract'
 export type { AdminAchievement, MetricOption }
 
-function toAchievementBody(data: Partial<AdminAchievement>) {
+/** 表单里可能带着 AdminAchievement 的其它字段（编辑时整个铺进来的），只挑请求体要的 */
+function toAchievementBody(data: CreateAchievementRequest): CreateAchievementRequest {
   return {
     name: data.name,
     description: data.description,
@@ -740,23 +704,23 @@ function toAchievementBody(data: Partial<AdminAchievement>) {
 }
 
 export function getAdminAchievements() {
-  return api.get<AdminAchievement[]>('admin/achievements')
+  return call('GET /admin/achievements')
 }
 
 export function getMetricOptions() {
-  return api.get<MetricOption[]>('admin/achievement-metrics')
+  return call('GET /admin/achievement-metrics')
 }
 
-export function createAchievement(data: Partial<AdminAchievement>) {
-  return api.post<AdminAchievement>('admin/achievements', toAchievementBody(data) satisfies Partial<CreateAchievementRequest>)
+export function createAchievement(data: CreateAchievementRequest) {
+  return call('POST /admin/achievements', { body: toAchievementBody(data) })
 }
 
-export function updateAchievement(data: Partial<AdminAchievement>) {
-  return api.put<AdminAchievement>(`admin/achievements/${data.id}`, toAchievementBody(data) satisfies Partial<UpdateAchievementRequest>)
+export function updateAchievement(data: UpdateAchievementRequest & { id: number }) {
+  return call('PUT /admin/achievements/:id', { path: { id: data.id }, body: toAchievementBody(data) })
 }
 
 export function deleteAchievement(id: number) {
-  return api.delete(`admin/achievements/${id}`)
+  return call('DELETE /admin/achievements/:id', { path: { id } })
 }
 
 // ---------- 课堂任务（class_lesson） ----------

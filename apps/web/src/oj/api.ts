@@ -14,10 +14,6 @@ import type {
   CreateFlowchartRequest,
   CreateSubmissionRequest,
   FormatCodeRequest,
-  MascotJournal,
-  MascotVisit,
-  RankHiddenRequest,
-  UpdateProfileRequest,
 } from '@oj2/contract'
 import {
   type AiAnalysisRecord,
@@ -30,18 +26,9 @@ import {
   type ContestClassView,
   type ContestScoreboard,
   type FormatCodeResponse,
-  type ProfileOverview,
-  type KnowledgeMap,
-  type ClassBattleItem,
-  type ClassDetail,
-  type ClassPk,
   type ClassPkPeriod,
-  type RankBoard,
   type RankPeriod,
   type RankScope,
-  type WeeklyChampion,
-  type WeeklyRank,
-  type ProblemRank,
   type CreateSubmissionResponse,
   type ProblemListItem,
   type SimilarProblem,
@@ -63,7 +50,7 @@ import api, { call, endpointUrl } from 'utils/api'
 import { authFetch } from 'utils/auth'
 import { contract } from 'utils/contract'
 import { toProblemRow } from 'utils/transforms'
-import type { Profile, SubmissionListItem, Exercise, ProblemDetail, ReactionKey, Submission, SubmissionListPayload, SubmitCodePayload } from 'utils/types'
+import type { SubmissionListItem, Exercise, ProblemDetail, ReactionKey, Submission, SubmissionListPayload, SubmitCodePayload } from 'utils/types'
 
 /**
  * 题目详情 / 提交详情的 schema 按需加载，和请求并行发出。静态 import 会把 zod
@@ -144,7 +131,7 @@ export function getSubmissions(params: Partial<SubmissionListPayload>) {
 }
 
 export function getRankOfProblem(problemId: string) {
-  return api.get<ProblemRank>(`problems/${encodeURIComponent(problemId)}/rank`)
+  return call('GET /problems/:displayId/rank', { path: { displayId: problemId } })
 }
 
 export function getTodaySubmissionCount(language?: string) {
@@ -191,8 +178,8 @@ export function getSubmissionStatisticsGrid(duration: { start?: string; end: str
  * 老师用 `className` 选班（不给就是最近上课的班）。`full` 把本年级 / 全服中间折起来的那段也要回来
  */
 export function getRankBoard(scope: RankScope, period: RankPeriod, options: { className?: string; full?: boolean } = {}) {
-  return api.get<RankBoard>('rankings/board', {
-    params: {
+  return call('GET /rankings/board', {
+    query: {
       scope,
       period,
       className: options.className || undefined,
@@ -203,29 +190,29 @@ export function getRankBoard(scope: RankScope, period: RankPeriod, options: { cl
 
 /** 班级对抗：全服各班这学期人均做对，外加这周人均涨了多少 */
 export function getClassBattle() {
-  return api.get<ClassBattleItem[]>('rankings/classes')
+  return call('GET /rankings/classes')
 }
 
 /** 班级详情（抽屉）：谁都能看，「要多关心的同学」只有老师拿得到 */
 export function getClassDetail(className: string) {
-  return api.get<ClassDetail>('rankings/class-detail', { params: { className } })
+  return call('GET /rankings/class-detail', { query: { className } })
 }
 
 /** 本班最近几周的每周冠军 */
 export function getWeeklyChampions(className?: string) {
-  return api.get<WeeklyChampion[]>('rankings/champions', {
-    params: { className: className || undefined },
+  return call('GET /rankings/champions', {
+    query: { className: className || undefined },
   })
 }
 
 /** 老师把学生设成不计入排名 / 恢复 */
 export function setRankHidden(userId: number, hidden: boolean) {
-  return api.put<null>(`rankings/hidden/${userId}`, { hidden } satisfies RankHiddenRequest)
+  return call('PUT /rankings/hidden/:userId', { path: { userId }, body: { hidden } })
 }
 
 /** 老师清空一个学生的个性签名 */
 export function clearMood(userId: number) {
-  return api.delete<null>(`rankings/mood/${userId}`)
+  return call('DELETE /rankings/mood/:userId', { path: { userId } })
 }
 
 /**
@@ -233,7 +220,7 @@ export function clearMood(userId: number) {
  * 班级榜要求调用者有班级，教师/超管拿到的是 400，所以别在没班级时切过去。
  */
 export function getWeeklyRank(scope: 'global' | 'class') {
-  return api.get<WeeklyRank>('rankings/weekly', { params: { scope } })
+  return call('GET /rankings/weekly', { query: { scope } })
 }
 
 /** 课堂任务（老师）。不给班级时后端猜最近两小时在交题的那个班 */
@@ -264,7 +251,7 @@ export function setClassLesson(className: string, problemDisplayIds: string[], l
 
 /** 我的知识点地图（只有自己的，不能查别人） */
 export function getKnowledgeMap() {
-  return api.get<KnowledgeMap>('me/knowledge')
+  return call('GET /me/knowledge')
 }
 
 /** 老师首页「今天的课」：今天在上课的每个班 */
@@ -279,8 +266,8 @@ export function getLastVisit() {
 
 /** 班级 PK：不给班就用自己的班（老师用默认的班），只给一个班就配一个同年级的对手 */
 export function getClassPk(classes: string[], period: ClassPkPeriod) {
-  return api.get<ClassPk>('rankings/pk', {
-    params: { period, ...(classes.length ? { classes: classes.join(',') } : {}) },
+  return call('GET /rankings/pk', {
+    query: { period, ...(classes.length ? { classes: classes.join(',') } : {}) },
   })
 }
 
@@ -330,11 +317,11 @@ export function getContestClassView(contestID: string) {
 export function uploadAvatar(file: File) {
   const form = new window.FormData()
   form.append('image', file)
-  return api.post('me/avatar', form)
+  return call('POST /me/avatar', { body: form })
 }
 
 export function updateProfile(data: { mood?: string }) {
-  return api.put<Profile>('me/profile', data satisfies UpdateProfileRequest)
+  return call('PUT /me/profile', { body: data })
 }
 
 export function getAnnouncementList(offset = 0, limit = 10) {
@@ -355,22 +342,22 @@ export function setReaction(problemID: number, type: ReactionKey) {
 
 /** 个人主页那一页的数据：做对的题、四个时间、本班第几、成就，本人和老师多拿知识点和没做对的题 */
 export function getProfileOverview(username: string) {
-  return api.get<ProfileOverview>(`profiles/${encodeURIComponent(username)}/overview`)
+  return call('GET /profiles/:username/overview', { path: { username } })
 }
 
 /** 和看板娘的相处记录（只有自己的），主页那张卡用 */
 export function getMascotJournal() {
-  return api.get<MascotJournal>('mascot/journal')
+  return call('GET /mascot/journal')
 }
 
 /** 串门：同学的小鲸鱼今天穿着什么 */
 export function getMascotVisit(username: string) {
-  return api.get<MascotVisit>(`mascot/of/${encodeURIComponent(username)}`)
+  return call('GET /mascot/of/:username', { path: { username } })
 }
 
 /** 不用图片了，退回默认头像（名字的字） */
 export function resetAvatar() {
-  return api.delete<{ avatar: string }>('me/avatar')
+  return call('DELETE /me/avatar')
 }
 
 export function getTutorial(id: number) {

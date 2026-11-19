@@ -16,7 +16,8 @@ import { Hono } from 'hono'
 
 import { optionalAuth, requireAuth, requireTeacher, type AppEnv } from '../auth/middleware'
 import { db, schema } from '../db'
-import { failure, parseBody, success } from '../http'
+import { endpoints } from '../endpoint'
+import { failure, parseBody } from '../http'
 import { dayStart, termStart, weekStart } from '../time'
 import {
   audienceWhere,
@@ -41,6 +42,7 @@ import { sampleUser } from '../services/users'
  * 做对多的在前，一样多的先做到的在前；「做对」= 这道题第一次做对落在这段时间里。
  */
 export const rankingRoutes = new Hono<AppEnv>()
+const route = endpoints(rankingRoutes)
 
 /** 本年级 / 全服的榜面：前面这么多人 + 我附近一段，中间折起来 */
 const BOARD_HEAD = 16
@@ -88,7 +90,7 @@ async function resolveGroup(user: AppEnv['Variables']['user'], scope: RankScope,
   return scope === 'class' ? className : className.slice(0, 2)
 }
 
-rankingRoutes.get('/rankings/board', optionalAuth, async (c) => {
+route('GET /rankings/board', optionalAuth, async (c, ok) => {
   const user = c.get('user')
   const scope = rankScopeSchema.safeParse(c.req.query('scope'))
   const period = rankPeriodSchema.safeParse(c.req.query('period'))
@@ -176,7 +178,7 @@ rankingRoutes.get('/rankings/board', optionalAuth, async (c) => {
     }
   }
 
-  return success(c, {
+  return ok({
     scope: scope.data,
     period: period.data,
     className: group,
@@ -193,23 +195,23 @@ rankingRoutes.get('/rankings/board', optionalAuth, async (c) => {
     trend,
     hidden: !!mine?.rankHiddenAt,
     hiddenUsers: hiddenUsers.map((row): SampleUser => sampleUser(row, null)),
-  } satisfies RankBoard)
+  })
 })
 
 /**
  * 班级对抗：全服每个班这学期人均做对几道，外加这周人均涨了多少（口径见 services/ranking.ts
  * 的 classBattle）
  */
-rankingRoutes.get('/rankings/classes', async (c) => {
+route('GET /rankings/classes', async (c, ok) => {
   const { items } = await classBattle()
-  return success(c, items)
+  return ok(items)
 })
 
 /** 班级详情：谁都能看（原来的弹框就是），「要多关心的同学」只给老师 */
-rankingRoutes.get('/rankings/class-detail', optionalAuth, async (c) => {
+route('GET /rankings/class-detail', optionalAuth, async (c, ok) => {
   const className = c.req.query('className')?.trim()
   if (!className) return failure(c, 400, 'class-missing', '没有班级')
-  return success(c, await classDetail(className, isTeacherOrAbove(c.get('user'))))
+  return ok(await classDetail(className, isTeacherOrAbove(c.get('user'))))
 })
 
 /**
@@ -217,7 +219,7 @@ rankingRoutes.get('/rankings/class-detail', optionalAuth, async (c) => {
  * 层面的数，没有点名到人。只给一个班（或者不给，用自己的班 / 老师默认的班）就配一个对手，
  * 见 `pkPartner`。
  */
-rankingRoutes.get('/rankings/pk', requireAuth, async (c) => {
+route('GET /rankings/pk', requireAuth, async (c, ok) => {
   const user = c.get('user')!
   const period = classPkPeriodSchema.safeParse(c.req.query('period') ?? 'term')
   if (!period.success) return failure(c, 400, 'invalid-query', '时间段不对')
@@ -238,11 +240,11 @@ rankingRoutes.get('/rankings/pk', requireAuth, async (c) => {
     const partner = await pkPartner(classNames[0]!)
     if (partner) classNames.push(partner)
   }
-  return success(c, await classPk(classNames, period.data, mine))
+  return ok(await classPk(classNames, period.data, mine))
 })
 
 /** 本班每周冠军：最近几个已经结束的周，每周新做对最多的那个人（一样多先做到的） */
-rankingRoutes.get('/rankings/champions', optionalAuth, async (c) => {
+route('GET /rankings/champions', optionalAuth, async (c, ok) => {
   const className = await resolveGroup(c.get('user'), 'class', c.req.query('className')?.trim())
   if (!className) return failure(c, 400, 'class-missing', '没有班级')
 
@@ -261,16 +263,16 @@ rankingRoutes.get('/rankings/champions', optionalAuth, async (c) => {
       user: sampleUser(top.entrant, null),
       avatar: top.entrant.avatar,
       solved: top.solved,
-    } satisfies WeeklyChampion)
+    })
   }
-  return success(c, champions)
+  return ok(champions)
 })
 
 /**
  * 老师把一个学生设成不计入排名 / 恢复。怀疑抄代码时用（用户 2026-10-10 定的）。
  * 所有排名页的榜和首页周榜都不出现他；他自己看得到「不计入排名」；比赛排名不受影响。
  */
-rankingRoutes.put('/rankings/hidden/:userId', requireTeacher, async (c) => {
+route('PUT /rankings/hidden/:userId', requireTeacher, async (c, ok) => {
   const userId = Number(c.req.param('userId'))
   if (!Number.isInteger(userId)) return failure(c, 400, 'invalid-user', '用户不对')
   const body = await parseBody(c, rankHiddenRequestSchema)
@@ -282,14 +284,14 @@ rankingRoutes.put('/rankings/hidden/:userId', requireTeacher, async (c) => {
     .where(and(eq(schema.user.id, userId), inArray(schema.user.adminType, [...STUDENT_ROLES])))
     .returning({ id: schema.user.id })
   if (!updated.length) return failure(c, 404, 'user-not-found', '没有这个学生')
-  return success(c, null)
+  return ok(null)
 })
 
 /**
  * 老师清空一个学生的个性签名。签名在排名上挂出来以后更显眼，拿同学开涮、留电话号码的
  * 得有人能拿掉（用户 2026-10-10 定的）。只清这一句，他之后还能重新写。
  */
-rankingRoutes.delete('/rankings/mood/:userId', requireTeacher, async (c) => {
+route('DELETE /rankings/mood/:userId', requireTeacher, async (c, ok) => {
   const userId = Number(c.req.param('userId'))
   if (!Number.isInteger(userId)) return failure(c, 400, 'invalid-user', '用户不对')
 
@@ -310,5 +312,5 @@ rankingRoutes.delete('/rankings/mood/:userId', requireTeacher, async (c) => {
     )
     .returning({ id: schema.userProfile.userId })
   if (!updated.length) return failure(c, 404, 'user-not-found', '没有这个学生')
-  return success(c, null)
+  return ok(null)
 })

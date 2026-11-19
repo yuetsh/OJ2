@@ -1,5 +1,5 @@
 import { MASCOT_FISH_GIFT, MASCOT_OUTFIT_COSTS, MASCOT_OUTFIT_NONE, type MascotEventInput, type MascotOutfit, type MascotProfile } from '@oj2/contract'
-import api from 'utils/api'
+import { call } from 'utils/api'
 import { useAchievementStore } from 'shared/store/achievement'
 import { useUserStore } from 'shared/store/user'
 import type { MascotGuide } from './guide'
@@ -20,7 +20,7 @@ export function logMascotEvent(event: Omit<MascotEventInput, 'path'>): Promise<v
   const body: MascotEventInput = { ...event, path: location.pathname.slice(0, 200) }
   if (body.line) body.line = body.line.slice(0, 100)
   if (!NO_ACHIEVEMENT.has(event.kind)) checkAchievementsSoon()
-  return api.post('mascot/events', body).then(
+  return call('POST /mascot/events', { body }).then(
     () => {},
     () => {},
   )
@@ -55,8 +55,7 @@ export function refreshMascotProfile(force = false) {
   }
   if (loading) return loading
   if (!force && mascotProfile.value && Date.now() - loadedAt < STALE_MS) return null
-  loading = api
-    .get<MascotProfile>('mascot/profile')
+  loading = call('GET /mascot/profile')
     .then((profile) => {
       const userId = userStore.user?.id ?? null
       if (userId !== fishUserId) {

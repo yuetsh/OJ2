@@ -1,14 +1,4 @@
-import {
-  type DashboardInfo,
-  type JudgeServer,
-  type JudgeServerList,
-  type OrphanImage,
-  type OrphanTestCase,
-  TEACHER_ROLES,
-  updateWebsiteConfigRequestSchema,
-  type UploadImageResponse,
-  type WebsiteConfig,
-} from '@oj2/contract'
+import { type JudgeServer, type OrphanImage, type OrphanTestCase, TEACHER_ROLES, updateWebsiteConfigRequestSchema } from '@oj2/contract'
 import { randomInt } from 'node:crypto'
 import { mkdir, readdir, rm, stat } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -19,7 +9,8 @@ import { requireAdmin, requireSuperAdmin, type AppEnv } from '../../auth/middlew
 import { config } from '../../config'
 import { db, schema } from '../../db'
 import { publishConfigUpdate } from '../../events'
-import { failure, parseBody, success } from '../../http'
+import { endpoints } from '../../endpoint'
+import { failure, parseBody } from '../../http'
 import { sniffImageExtension } from '../../services/image'
 import { getWebsiteOptions } from '../../services/options'
 import { calendarDay, dayStart, localTime, termStart, weekStart } from '../../time'
@@ -30,6 +21,7 @@ import { suggestActiveClass } from '../../services/class-activity'
 import { classKeywordCondition } from '../../services/users'
 
 export const adminConfRoutes = new Hono<AppEnv>()
+const route = endpoints(adminConfRoutes, '/admin')
 
 /** 心跳 6 秒内算在线，与旧 DashboardInfoAPI 的判活口径一致 */
 const HEARTBEAT_ALIVE_SECONDS = 6
@@ -58,17 +50,17 @@ const OPTION_KEYS = {
   classList: 'class_list',
 } as const
 
-adminConfRoutes.get('/website', requireSuperAdmin, async (c) => {
+route('GET /admin/website', requireSuperAdmin, async (c, ok) => {
   const options = await getWebsiteOptions()
-  return success(c, {
+  return ok({
     websiteName: options.website_name,
     allowRegister: options.allow_register,
     submissionListShowAll: options.submission_list_show_all,
     classList: options.class_list,
-  } satisfies WebsiteConfig)
+  })
 })
 
-adminConfRoutes.post('/website', requireSuperAdmin, async (c) => {
+route('POST /admin/website', requireSuperAdmin, async (c, ok) => {
   const parsed = await parseBody(c, updateWebsiteConfigRequestSchema)
   if (!parsed.success) return parsed.response
   const entries = (Object.entries(OPTION_KEYS) as [keyof typeof OPTION_KEYS, string][]).map(([field, key]) => ({ field, key, value: parsed.data[field] }))
@@ -87,14 +79,14 @@ adminConfRoutes.post('/website', requireSuperAdmin, async (c) => {
   // 都是新写的，没理由让前端再写一层换名胶水。曾经推 snake、前端拿它去比驼峰字段，
   // 一条也命中不了，整个「改完不必刷新」空转了很久。
   for (const entry of entries) await publishConfigUpdate(entry.field, entry.value)
-  return success(c, null)
+  return ok(null)
 })
 
 // ---------------------------------------------------------------- 判题机
 
-adminConfRoutes.get('/judge-servers', requireSuperAdmin, async (c) => {
+route('GET /admin/judge-servers', requireSuperAdmin, async (c, ok) => {
   const rows = await db.select().from(schema.judgeServer).orderBy(desc(schema.judgeServer.lastHeartbeat))
-  return success(c, {
+  return ok({
     // 后台要显示 token 才能拿去配判题机。这个接口是超管专属的
     token: config.judgeServerToken,
     // task_number、is_disabled 两列是旧 JudgeServer 时代的：判题不经调度、也没有「停用」这回事，
@@ -106,16 +98,16 @@ adminConfRoutes.get('/judge-servers', requireSuperAdmin, async (c) => {
           status: isAlive(row.lastHeartbeat) ? 'normal' : 'abnormal',
         }) satisfies JudgeServer,
     ),
-  } satisfies JudgeServerList)
+  })
 })
 
-adminConfRoutes.delete('/judge-servers/:hostname', requireSuperAdmin, async (c) => {
+route('DELETE /admin/judge-servers/:hostname', requireSuperAdmin, async (c, ok) => {
   const deleted = await db
     .delete(schema.judgeServer)
     .where(eq(schema.judgeServer.hostname, c.req.param('hostname')))
     .returning({ id: schema.judgeServer.id })
   if (deleted.length === 0) return failure(c, 404, 'judge-server-not-found', 'Judge server does not exist')
-  return success(c, null)
+  return ok(null)
 })
 
 // ---------------------------------------------------------------- 孤儿测试用例
@@ -132,7 +124,7 @@ async function orphanTestCaseIds() {
   return onDisk.filter((name) => TEST_CASE_ID_RE.test(name) && !referenced.has(name))
 }
 
-adminConfRoutes.get('/orphan-test-cases', requireSuperAdmin, async (c) => {
+route('GET /admin/orphan-test-cases', requireSuperAdmin, async (c, ok) => {
   const ids = await orphanTestCaseIds()
   const rows = await Promise.all(
     ids.map(async (id) => {
@@ -143,10 +135,10 @@ adminConfRoutes.get('/orphan-test-cases', requireSuperAdmin, async (c) => {
       } satisfies OrphanTestCase
     }),
   )
-  return success(c, rows)
+  return ok(rows)
 })
 
-adminConfRoutes.delete('/orphan-test-cases', requireSuperAdmin, async (c) => {
+route('DELETE /admin/orphan-test-cases', requireSuperAdmin, async (c, ok) => {
   const requested = c.req.query('id')
   const orphans = await orphanTestCaseIds()
   // 指定 id 时也必须先确认它确实是孤儿。否则一个手抖的 id 就能删掉在用题目的测试数据，
@@ -161,7 +153,7 @@ adminConfRoutes.delete('/orphan-test-cases', requireSuperAdmin, async (c) => {
       force: true,
     })
   }
-  return success(c, { deleted: targets.length })
+  return ok({ deleted: targets.length })
 })
 
 // ---------------------------------------------------------------- 没人用的图片
@@ -247,11 +239,11 @@ async function orphanImages() {
   return rows.filter((row): row is OrphanImage => row !== null).sort((a, b) => b.createTime - a.createTime)
 }
 
-adminConfRoutes.get('/orphan-images', requireSuperAdmin, async (c) => {
-  return success(c, await orphanImages())
+route('GET /admin/orphan-images', requireSuperAdmin, async (c, ok) => {
+  return ok(await orphanImages())
 })
 
-adminConfRoutes.delete('/orphan-images', requireSuperAdmin, async (c) => {
+route('DELETE /admin/orphan-images', requireSuperAdmin, async (c, ok) => {
   const folder = c.req.query('folder')
   const name = c.req.query('name')
   // 删之前重新扫一遍：列表是刚才看的，这期间可能有人把图插回了题面、把头像换了回去
@@ -263,12 +255,12 @@ adminConfRoutes.delete('/orphan-images', requireSuperAdmin, async (c) => {
   for (const image of targets) {
     await rm(resolve(IMAGE_FOLDERS[image.folder].directory, image.name), { force: true })
   }
-  return success(c, { deleted: targets.length })
+  return ok({ deleted: targets.length })
 })
 
 // ---------------------------------------------------------------- 概览 / 随机点名
 
-adminConfRoutes.get('/dashboard', requireSuperAdmin, async (c) => {
+route('GET /admin/dashboard', requireSuperAdmin, async (c, ok) => {
   const now = new Date().toISOString()
   const [[users], [submissions], [contests], [servers], online, activeClass] = await Promise.all([
     db.select({ value: count() }).from(schema.user),
@@ -321,7 +313,7 @@ adminConfRoutes.get('/dashboard', requireSuperAdmin, async (c) => {
   const byDay = new Map(daily.map((row) => [row.day, row.count]))
   const days = Array.from({ length: 30 }, (_, i) => calendarDay(Date.now() - (29 - i) * 86_400_000))
   // 旧接口还回了 env.FORCE_HTTPS / STATIC_CDN_HOST，前端从未读过，不再下发
-  return success(c, {
+  return ok({
     userCount: users?.value ?? 0,
     todaySubmissionCount: submissions?.value ?? 0,
     recentContestCount: contests?.value ?? 0,
@@ -342,10 +334,10 @@ adminConfRoutes.get('/dashboard', requireSuperAdmin, async (c) => {
       weekActive: week?.value ?? 0,
     },
     daily: days.map((d) => ({ day: d, count: byDay.get(d) ?? 0 })),
-  } satisfies DashboardInfo)
+  })
 })
 
-adminConfRoutes.get('/random-usernames', requireSuperAdmin, async (c) => {
+route('GET /admin/random-usernames', requireSuperAdmin, async (c, ok) => {
   // 后台首页「抽一个人」：从这个班随机拿 10 个，回的是界面上显示的名字（老号剥掉 ks 前缀）。
   // 班号按 class_name 精确匹配；老页面发的是 ks251，classKeywordCondition 两种都认
   const classroom = c.req.query('classroom')?.trim()
@@ -357,10 +349,7 @@ adminConfRoutes.get('/random-usernames', requireSuperAdmin, async (c) => {
     .where(and(where, eq(schema.user.isDisabled, false)))
     .orderBy(sql`random()`)
     .limit(10)
-  return success(
-    c,
-    rows.map((row) => displayName(row.username)),
-  )
+  return ok(rows.map((row) => displayName(row.username)))
 })
 
 // ---------------------------------------------------------------- 富文本图片上传
@@ -377,34 +366,34 @@ const MAX_IMAGE_BYTES = 10 * 1024 * 1024
  * （admin/problem/detail.vue、admin/contest/detail.vue），收成超管专属会让教师和
  * 学生管理员插图直接 403。旧后端这里是**零装饰器**（匿名可传），那太松，取中间档。
  */
-adminConfRoutes.post('/upload-image', requireAdmin, async (c) => {
+route('POST /admin/upload-image', requireAdmin, async (c, ok) => {
   const form = await c.req.formData().catch(() => null)
   const image = form?.get('image')
   if (!(image instanceof File)) {
-    return success(c, {
+    return ok({
       success: false,
       msg: 'Upload failed',
       filePath: '',
-    } satisfies UploadImageResponse)
+    })
   }
   // 以文件头为准，扩展名只是第一道快速筛
   const claimed = image.name.slice(image.name.lastIndexOf('.')).toLowerCase()
   const suffix = IMAGE_SUFFIXES.includes(claimed) ? await sniffImageExtension(image) : null
   if (!suffix) {
-    return success(c, {
+    return ok({
       success: false,
       msg: 'Unsupported file format',
       filePath: '',
-    } satisfies UploadImageResponse)
+    })
   }
   // 旧后端没有大小限制，靠 nginx 兜。这里显式限一道：文件写在本地磁盘上，
   // 一个超大文件就能把机房那台机器的盘写满，而写满之后判题也一起挂
   if (image.size > MAX_IMAGE_BYTES) {
-    return success(c, {
+    return ok({
       success: false,
       msg: '图片不能超过 10MB',
       filePath: '',
-    } satisfies UploadImageResponse)
+    })
   }
   // 文件名完全由服务端生成，不带用户提供的任何一段 —— 原名里的 ../ 或空字节都进不来
   const name = `${randomFileName()}${suffix}`
@@ -413,17 +402,17 @@ adminConfRoutes.post('/upload-image', requireAdmin, async (c) => {
     await Bun.write(resolve(config.uploadDirectory, name), image)
   } catch (error) {
     console.error('Failed to save uploaded image', error)
-    return success(c, {
+    return ok({
       success: false,
       msg: 'Upload Error',
       filePath: '',
-    } satisfies UploadImageResponse)
+    })
   }
-  return success(c, {
+  return ok({
     success: true,
     msg: 'Success',
     filePath: `${config.uploadUriPrefix}/${name}`,
-  } satisfies UploadImageResponse)
+  })
 })
 
 function randomFileName() {

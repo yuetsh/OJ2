@@ -1,15 +1,17 @@
-import { createAchievementRequestSchema, updateAchievementRequestSchema, type AchievementMetric, type AdminAchievement } from '@oj2/contract'
+import { createAchievementRequestSchema, updateAchievementRequestSchema, type AdminAchievement } from '@oj2/contract'
 import { asc, eq } from 'drizzle-orm'
 import { Hono } from 'hono'
 
 import { requireSuperAdmin, type AppEnv } from '../../auth/middleware'
 import { db, schema } from '../../db'
-import { failure, parseBody, success } from '../../http'
+import { endpoints } from '../../endpoint'
+import { failure, parseBody } from '../../http'
 import { ACHIEVEMENT_METRICS, findMetric, metricName } from '../../services/achievement-metrics'
 import { rescanAchievement } from '../../services/achievements'
 import { queryInteger } from '../helpers'
 
 export const adminAchievementRoutes = new Hono<AppEnv>()
+const route = endpoints(adminAchievementRoutes, '/admin')
 
 function serialize(row: typeof schema.achievement.$inferSelect) {
   return {
@@ -31,24 +33,24 @@ function serialize(row: typeof schema.achievement.$inferSelect) {
 }
 
 /** 下拉框的可选项就是代码里注册了什么，见 services/achievement-metrics.ts 的说明 */
-adminAchievementRoutes.get('/achievement-metrics', requireSuperAdmin, (c) => success(c, ACHIEVEMENT_METRICS satisfies AchievementMetric[]))
+route('GET /admin/achievement-metrics', requireSuperAdmin, (_c, ok) => ok(ACHIEVEMENT_METRICS))
 
-adminAchievementRoutes.get('/achievements', requireSuperAdmin, async (c) => {
+route('GET /admin/achievements', requireSuperAdmin, async (c, ok) => {
   const rows = await db.select().from(schema.achievement).orderBy(asc(schema.achievement.order), asc(schema.achievement.id))
-  return success(c, rows.map(serialize))
+  return ok(rows.map(serialize))
 })
 
-adminAchievementRoutes.get('/achievements/:id', requireSuperAdmin, async (c) => {
+route('GET /admin/achievements/:id', requireSuperAdmin, async (c, ok) => {
   const [row] = await db
     .select()
     .from(schema.achievement)
     .where(eq(schema.achievement.id, queryInteger(c.req.param('id'), 0, { min: 1 })))
     .limit(1)
   if (!row) return failure(c, 404, 'achievement-not-found', '成就不存在')
-  return success(c, serialize(row))
+  return ok(serialize(row))
 })
 
-adminAchievementRoutes.post('/achievements', requireSuperAdmin, async (c) => {
+route('POST /admin/achievements', requireSuperAdmin, async (c, ok) => {
   const parsed = await parseBody(c, createAchievementRequestSchema)
   if (!parsed.success) return parsed.response
   if (!findMetric(parsed.data.metric)) return failure(c, 400, 'invalid-metric', '指标不存在')
@@ -66,10 +68,10 @@ adminAchievementRoutes.post('/achievements', requireSuperAdmin, async (c) => {
   // 只有从今往后的提交才算，老用户永远拿不到
   await rescanAchievement(created!.id)
   const [row] = await db.select().from(schema.achievement).where(eq(schema.achievement.id, created!.id)).limit(1)
-  return success(c, serialize(row!), 201)
+  return ok(serialize(row!), 201)
 })
 
-adminAchievementRoutes.put('/achievements/:id', requireSuperAdmin, async (c) => {
+route('PUT /admin/achievements/:id', requireSuperAdmin, async (c, ok) => {
   const id = queryInteger(c.req.param('id'), 0, { min: 1 })
   const parsed = await parseBody(c, updateAchievementRequestSchema)
   if (!parsed.success) return parsed.response
@@ -89,13 +91,13 @@ adminAchievementRoutes.put('/achievements/:id', requireSuperAdmin, async (c) => 
   if (after!.visible && changed) await rescanAchievement(id)
 
   const [row] = await db.select().from(schema.achievement).where(eq(schema.achievement.id, id)).limit(1)
-  return success(c, serialize(row!))
+  return ok(serialize(row!))
 })
 
-adminAchievementRoutes.delete('/achievements/:id', requireSuperAdmin, async (c) => {
+route('DELETE /admin/achievements/:id', requireSuperAdmin, async (c, ok) => {
   const id = queryInteger(c.req.param('id'), 0, { min: 1 })
   // 解锁记录随成就一起没：user_achievement.achievement_id 是 CASCADE（0010）
   const deleted = await db.delete(schema.achievement).where(eq(schema.achievement.id, id)).returning({ id: schema.achievement.id })
   if (deleted.length === 0) return failure(c, 404, 'achievement-not-found', '成就不存在')
-  return success(c, null)
+  return ok(null)
 })

@@ -9,22 +9,21 @@ import {
   MASCOT_SPOKEN_KINDS,
   mascotEventSchema,
   type MascotEventKind,
-  type MascotJournal,
-  type MascotProfile,
-  type MascotVisit,
 } from '@oj2/contract'
 import { and, count, countDistinct, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 
 import { requireAuth, type AppEnv } from '../auth/middleware'
 import { db, schema } from '../db'
-import { failure, parseBody, success } from '../http'
+import { endpoints } from '../endpoint'
+import { failure, parseBody } from '../http'
 import { isTeacherOrAbove } from '../auth/roles'
 import { JudgeStatus } from '../judge/status'
 import { scheduleMascotSettle } from '../services/mascot-achievements'
 import { calendarDay, dayNumber, dayStart, localDateTime, localTime, weekStart } from '../time'
 
 export const mascotRoutes = new Hono<AppEnv>()
+const route = endpoints(mascotRoutes)
 
 /**
  * 每人每分钟最多记这么多条。正常点她一分钟到不了十条（连点只记开头、彩蛋和嫌烦那几下），
@@ -47,21 +46,21 @@ function allow(userId: number) {
 }
 
 /** 记一条看板娘互动（种类见契约 mascotEventSchema） */
-mascotRoutes.post('/mascot/events', requireAuth, async (c) => {
+route('POST /mascot/events', requireAuth, async (c, ok) => {
   const parsed = await parseBody(c, mascotEventSchema, '看板娘记录的格式不对')
   if (!parsed.success) return parsed.response
   const user = c.get('user')!
   if (allow(user.id)) {
     const { kind, situation, line, action, path } = parsed.data
     // 换衣服花的是小鱼干：衣服得在单子上、鱼得够，不然不记（前台本来就不让点，这里防脚本）
-    if (kind === 'dress' && !(await canDress(user.id, action))) return success(c, null)
+    if (kind === 'dress' && !(await canDress(user.id, action))) return ok(null)
     // 每天挑的题只有后端记（dailyOf），前台发来的不收：它决定多给几条小鱼干
-    if (kind === 'daily') return success(c, null)
+    if (kind === 'daily') return ok(null)
     await db.insert(schema.mascotEvent).values({ userId: user.id, kind, situation, line, action, path })
     // 「小鲸鱼」那一组成就按这些记录数，跑例子、举手、按按钮、挪地方跟它们无关
     if (!SETTLE_SKIP.has(kind)) scheduleMascotSettle(user.id)
   }
-  return success(c, null)
+  return ok(null)
 })
 
 const SETTLE_SKIP = new Set<MascotEventKind>(['trial', 'help', 'action', 'move'])
@@ -268,7 +267,7 @@ async function posesOf(userId: number) {
 const RECENT_SUBMISSIONS = 20
 
 /** 看板娘按学生的行为挑话用的那几个数（契约 mascotProfileSchema） */
-mascotRoutes.get('/mascot/profile', requireAuth, async (c) => {
+route('GET /mascot/profile', requireAuth, async (c, ok) => {
   const userId = c.get('user')!.id
   const s = schema.submission
 
@@ -331,7 +330,7 @@ mascotRoutes.get('/mascot/profile', requireAuth, async (c) => {
   const topType = [...types.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
   const tally = (...results: number[]) => recent.filter((row) => results.includes(row.result)).length
 
-  return success(c, {
+  return ok({
     pokes: pokes[0]?.value ?? 0,
     solved: solved[0]?.value ?? 0,
     memory,
@@ -356,7 +355,7 @@ mascotRoutes.get('/mascot/profile', requireAuth, async (c) => {
       timeout: tally(1, 2),
       runtimeErrorType: topType,
     },
-  } satisfies MascotProfile)
+  })
 })
 
 /** 她指出过的代码错误（契约 mascotMistakesSchema）：说出口的次数，多的在前 */
@@ -401,7 +400,7 @@ async function momentsOf(userId: number) {
 }
 
 /** 和她的相处记录（契约 mascotJournalSchema）：主页那张卡和点开的那一页 */
-mascotRoutes.get('/mascot/journal', requireAuth, async (c) => {
+route('GET /mascot/journal', requireAuth, async (c, ok) => {
   const userId = c.get('user')!.id
   const e = schema.mascotEvent
   // 「碰她」只算对她做的事，跑例子、举手不算
@@ -445,7 +444,7 @@ mascotRoutes.get('/mascot/journal', requireAuth, async (c) => {
   const { firstAt, days, ...counts } = summary[0]!
   const byHour = Array.from({ length: 24 }, () => 0)
   for (const it of hours) byHour[it.hour] = it.value
-  return success(c, {
+  return ok({
     firstAt,
     days,
     counts,
@@ -455,11 +454,11 @@ mascotRoutes.get('/mascot/journal', requireAuth, async (c) => {
     poses,
     mistakes,
     moments,
-  } satisfies MascotJournal)
+  })
 })
 
 /** 串门：同学的小鲸鱼今天穿着什么（契约 mascotVisitSchema） */
-mascotRoutes.get('/mascot/of/:username', requireAuth, async (c) => {
+route('GET /mascot/of/:username', requireAuth, async (c, ok) => {
   const [target] = await db
     .select({ id: schema.user.id })
     .from(schema.user)
@@ -478,5 +477,5 @@ mascotRoutes.get('/mascot/of/:username', requireAuth, async (c) => {
     posesOf(target.id),
     teacher ? mistakesOf(target.id) : null,
   ])
-  return success(c, { firstAt: first[0]?.at ?? null, outfit, poses: poses.length, mistakes } satisfies MascotVisit)
+  return ok({ firstAt: first[0]?.at ?? null, outfit, poses: poses.length, mistakes })
 })

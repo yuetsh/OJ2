@@ -9,16 +9,17 @@
  *   指错不按这个看 —— 学生改代码就是理了，不会去点她 —— 单独按人数给。
  */
 
-import { MASCOT_OUTFIT_NONE, MASCOT_PLAY_KEYS, MASCOT_SPEECH_GROUPS, STUDENT_ROLES, type AdminMascotStats } from '@oj2/contract'
+import { MASCOT_OUTFIT_NONE, MASCOT_PLAY_KEYS, MASCOT_SPEECH_GROUPS, STUDENT_ROLES } from '@oj2/contract'
 import { sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 
 import { requireTeacher, type AppEnv } from '../../auth/middleware'
 import { db, schema } from '../../db'
-import { success } from '../../http'
+import { endpoints } from '../../endpoint'
 import { calendarDay, dayNumber, dayStart, dayText, localTime } from '../../time'
 
 export const adminMascotRoutes = new Hono<AppEnv>()
+const route = endpoints(adminMascotRoutes, '/admin')
 
 const STUDENTS = sql.join(
   STUDENT_ROLES.map((role) => sql`${role}`),
@@ -67,7 +68,7 @@ function parseStart(value: string | undefined) {
   return Number.isNaN(time) ? null : new Date(time).toISOString()
 }
 
-adminMascotRoutes.get('/mascot/stats', requireTeacher, async (c) => {
+route('GET /admin/mascot/stats', requireTeacher, async (c, ok) => {
   const e = schema.mascotEvent
   // 最早从有记录那天零点算起（她 11-03 才上线）：不然「全部」「最近 30 天」交过题的学生会把她上线前的人都算进来，
   // 柱状图前面也是一排空的
@@ -190,7 +191,7 @@ adminMascotRoutes.get('/mascot/stats', requireTeacher, async (c) => {
   const playRow = plays[0] ?? {}
   const speechByGroup = new Map(speech.map((row) => [row.group, row]))
 
-  return success(c, {
+  return ok({
     touched: totals[0]?.touched ?? 0,
     active: totals[0]?.active ?? 0,
     daily,
@@ -212,5 +213,5 @@ adminMascotRoutes.get('/mascot/stats', requireTeacher, async (c) => {
       fed: row.fed,
       poses: row.poses,
     })),
-  } satisfies AdminMascotStats)
+  })
 })

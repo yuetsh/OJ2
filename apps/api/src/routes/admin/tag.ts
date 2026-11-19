@@ -5,17 +5,14 @@ import {
   generateFlowchartRequestSchema,
   renameTagRequestSchema,
   setTagCategoryRequestSchema,
-  type AdminTag,
-  type BatchProblemTagResponse,
-  type GenerateFlowchartResponse,
-  type RenameTagResponse,
 } from '@oj2/contract'
 import { and, asc, countDistinct, desc, eq, ilike, inArray, isNull, ne, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 
 import { requireProblemPermission, type AppEnv } from '../../auth/middleware'
 import { db, schema } from '../../db'
-import { failure, parseBody, success } from '../../http'
+import { endpoints } from '../../endpoint'
+import { failure, parseBody } from '../../http'
 import { completeChat } from '../../services/ai'
 import { asRecord } from '../../util'
 import { queryInteger } from '../helpers'
@@ -23,12 +20,13 @@ import { canEditProblem, canManageAllProblems } from '../../services/permissions
 import { findTagsByName, normalizeTagNames } from '../../services/problem-tags'
 
 export const adminTagRoutes = new Hono<AppEnv>()
+const route = endpoints(adminTagRoutes, '/admin')
 
 /** 能管所有题目：超管，或 problemPermission 为 All */
 
 // ---------------------------------------------------------------- 标签
 
-adminTagRoutes.get('/problem-tags', requireProblemPermission, async (c) => {
+route('GET /admin/problem-tags', requireProblemPermission, async (c, ok) => {
   const keyword = c.req.query('keyword')?.trim()
   const rows = await db
     .select({
@@ -46,10 +44,10 @@ adminTagRoutes.get('/problem-tags', requireProblemPermission, async (c) => {
     // 所以这里用 leftJoin 且不加 having —— oj 侧的 /problem-tags 才过滤 >0。
     // 待归类的新标签排最前面（false 在 true 之前），不然会沉在几十个老标签底下
     .orderBy(asc(schema.problemTag.categoryConfirmed), desc(countDistinct(schema.problemTags.problemId)), asc(schema.problemTag.name))
-  return success(c, rows satisfies AdminTag[])
+  return ok(rows)
 })
 
-adminTagRoutes.put('/problem-tags/:id', requireProblemPermission, async (c) => {
+route('PUT /admin/problem-tags/:id', requireProblemPermission, async (c, ok) => {
   const id = queryInteger(c.req.param('id'), 0, { min: 1 })
   const parsed = await parseBody(c, renameTagRequestSchema, '标签名不能为空')
   if (!parsed.success) return parsed.response
@@ -66,12 +64,12 @@ adminTagRoutes.put('/problem-tags/:id', requireProblemPermission, async (c) => {
 
   if (!target) {
     await db.update(schema.problemTag).set({ name }).where(eq(schema.problemTag.id, id))
-    return success(c, {
+    return ok({
       merged: false,
       id,
       name,
       affectedCount: 0,
-    } satisfies RenameTagResponse)
+    })
   }
 
   // 改名撞上已有标签，视为合并：题目关系转移过去，原标签删除
@@ -97,15 +95,15 @@ adminTagRoutes.put('/problem-tags/:id', requireProblemPermission, async (c) => {
     await tx.delete(schema.problemTag).where(eq(schema.problemTag.id, id))
     return links.length
   })
-  return success(c, {
+  return ok({
     merged: true,
     id: target.id,
     name: target.name,
     affectedCount: affected,
-  } satisfies RenameTagResponse)
+  })
 })
 
-adminTagRoutes.put('/problem-tags/:id/category', requireProblemPermission, async (c) => {
+route('PUT /admin/problem-tags/:id/category', requireProblemPermission, async (c, ok) => {
   const id = queryInteger(c.req.param('id'), 0, { min: 1 })
   const parsed = await parseBody(c, setTagCategoryRequestSchema, '分类只能是知识点或主题')
   if (!parsed.success) return parsed.response
@@ -116,18 +114,18 @@ adminTagRoutes.put('/problem-tags/:id/category', requireProblemPermission, async
     .where(eq(schema.problemTag.id, id))
     .returning({ id: schema.problemTag.id })
   if (!row) return failure(c, 404, 'tag-not-found', '标签不存在，请刷新后重试')
-  return success(c, null)
+  return ok(null)
 })
 
-adminTagRoutes.delete('/problem-tags/:id', requireProblemPermission, async (c) => {
+route('DELETE /admin/problem-tags/:id', requireProblemPermission, async (c, ok) => {
   const id = queryInteger(c.req.param('id'), 0, { min: 1 })
   // 中间表 problem_tags 随标签一起清：problemtag_id 是 CASCADE（0010）
   const deleted = await db.delete(schema.problemTag).where(eq(schema.problemTag.id, id)).returning({ id: schema.problemTag.id })
   if (deleted.length === 0) return failure(c, 404, 'tag-not-found', '标签不存在，请刷新后重试')
-  return success(c, null)
+  return ok(null)
 })
 
-adminTagRoutes.post('/problems/batch-tag', requireProblemPermission, async (c) => {
+route('POST /admin/problems/batch-tag', requireProblemPermission, async (c, ok) => {
   const parsed = await parseBody(c, batchProblemTagRequestSchema)
   if (!parsed.success) return parsed.response
   const user = c.get('user')!
@@ -182,15 +180,15 @@ adminTagRoutes.post('/problems/batch-tag', requireProblemPermission, async (c) =
     if (rows.length) await tx.insert(schema.problemTags).values(rows)
   })
 
-  return success(c, {
+  return ok({
     problemCount: problems.length,
     tagCount: tagIds.length,
-  } satisfies BatchProblemTagResponse)
+  })
 })
 
 // ---------------------------------------------------------------- 题目可见性
 
-adminTagRoutes.put('/problems/:id/visibility', requireProblemPermission, async (c) => {
+route('PUT /admin/problems/:id/visibility', requireProblemPermission, async (c, ok) => {
   const id = queryInteger(c.req.param('id'), 0, { min: 1 })
   const [problem] = await db
     .select({
@@ -212,14 +210,14 @@ adminTagRoutes.put('/problems/:id/visibility', requireProblemPermission, async (
     return failure(c, 404, 'problem-not-found', '题目不存在')
   }
   await db.update(schema.problem).set({ visible: !problem.visible }).where(eq(schema.problem.id, id))
-  return success(c, { visible: !problem.visible })
+  return ok({ visible: !problem.visible })
 })
 
 /**
  * 勾了几道，一次让学生看得到 / 藏起来（后台题目列表「已选 N 道」那一条）。
  * 和批量加标签同一个范围：只认公开题，不是全部题目管理员就只认自己出的
  */
-adminTagRoutes.post('/problems/batch-visible', requireProblemPermission, async (c) => {
+route('POST /admin/problems/batch-visible', requireProblemPermission, async (c, ok) => {
   const parsed = await parseBody(c, batchProblemVisibleRequestSchema)
   if (!parsed.success) return parsed.response
   const user = c.get('user')!
@@ -231,7 +229,7 @@ adminTagRoutes.post('/problems/batch-visible', requireProblemPermission, async (
     .where(and(...filters))
     .returning({ id: schema.problem.id })
   if (updated.length === 0) return failure(c, 404, 'no-problems', '没有可操作的题目')
-  return success(c, { problemCount: updated.length })
+  return ok({ problemCount: updated.length })
 })
 
 // ---------------------------------------------------------------- Python → 流程图
@@ -252,14 +250,14 @@ const PYTHON_TO_FLOWCHART = `把下面这段 Python 标准答案画成流程图�
 - elif 写成 else 里再套一个 if
 - break、continue、函数定义尽量改写成等价的顺序 / 判断 / 循环；实在改不了就用一个处理框写一句说明`
 
-adminTagRoutes.post('/problems/flowchart', requireProblemPermission, async (c) => {
+route('POST /admin/problems/flowchart', requireProblemPermission, async (c, ok) => {
   const parsed = await parseBody(c, generateFlowchartRequestSchema, 'python 代码不能为空')
   if (!parsed.success) return parsed.response
   try {
     const reply = asRecord(JSON.parse(await completeChat(PYTHON_TO_FLOWCHART, parsed.data.python, { json: true })))
     const doc = parseFlowDoc({ version: 2, steps: reply.steps })
     if (!doc || !doc.steps.length) throw new Error('AI returned no flowchart steps')
-    return success(c, { doc: { ...doc } } satisfies GenerateFlowchartResponse)
+    return ok({ doc: { ...doc } })
   } catch (error) {
     console.error('Flowchart generation failed', error)
     return failure(c, 502, 'ai-unavailable', '生成失败，请稍后再试')

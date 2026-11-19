@@ -1,28 +1,26 @@
-import type { AuthTokens, LoginRequest, RefreshTokenRequest, RegisterRequest } from '@oj2/contract'
-import type { ClassMember, MarkAchievementsRead, ProblemAuthor, ProblemList, Quote, WebsiteConfig } from '@oj2/contract'
+import type { ProblemAuthor, ProblemList } from '@oj2/contract'
 import api, { call } from 'utils/api'
 import { getRefreshToken, saveTokens } from 'utils/auth'
 import { contractDeferred } from 'utils/contract'
 import { toProblemRow } from 'utils/transforms'
-import type { PendingAchievement, Profile, Tag } from 'utils/types'
+import type { Profile, Tag } from 'utils/types'
 
 export async function login(data: { username: string; password: string }) {
-  saveTokens(await api.post<AuthTokens>('auth/login', data satisfies LoginRequest))
+  saveTokens(await call('POST /auth/login', { body: data }))
 }
 
 export function signup(data: { username: string; email: string; password: string }) {
-  return api.post('users', data satisfies RegisterRequest)
+  return call('POST /users', { body: data })
 }
 
 /** 吊销服务端那张会话。本地的 token 由调用方清（user store 的 clearProfile） */
 export async function logout() {
   const refreshToken = getRefreshToken()
-  if (refreshToken) await api.post('auth/logout', { refreshToken } satisfies RefreshTokenRequest)
+  if (refreshToken) await call('POST /auth/logout', { body: { refreshToken } })
 }
 
 export async function getProfile(username: string = ''): Promise<Profile | null> {
-  const endpoint = username ? `profiles/${encodeURIComponent(username)}` : 'me'
-  const response = await api.get<unknown>(endpoint)
+  const response = username ? await call('GET /profiles/:username', { path: { username } }) : await call('GET /me')
   if (response === null) return null
   // 形状与契约一致，不再逐字段搬运。走契约闸门而不是裸 parse()：原来这里是
   // `userProfileSchema.parse(response) as Profile`，`as` 把校验结果又断言回本地
@@ -39,12 +37,12 @@ export function getProblemTagList(language = '', flowchart = false) {
 }
 
 export function getHitokoto() {
-  return api.get<Quote>('quotes/random')
+  return call('GET /quotes/random')
 }
 
 /** 登录框点名字的名单：名字给人点，用户名拿去登录（老号 ks232张三，新号就是名字） */
 export function getClassUsernames(className: string) {
-  return api.get<ClassMember[]>(`classes/${encodeURIComponent(className)}/members`)
+  return call('GET /classes/:className/members', { path: { className } })
 }
 
 // 下面这个是启动就要调的（config store），所以放在 shared 而不是
@@ -52,7 +50,7 @@ export function getClassUsernames(className: string) {
 // 同步，submissionDetailSchema 里有 `.catch()`，放行原文和解析结果不等价），入口一旦
 // 引到它，zod 整个就进了首屏包。
 export function getWebsiteConfig() {
-  return api.get<WebsiteConfig>('site')
+  return call('GET /site')
 }
 
 export async function getProblemList(offset = 0, limit = 10, searchParams: Record<string, unknown> = {}) {
@@ -76,9 +74,9 @@ export function getClassActivity() {
 }
 
 export function getPendingAchievements() {
-  return api.get<PendingAchievement[]>('achievements/pending')
+  return call('GET /achievements/pending')
 }
 
 export function markAchievementsRead(ids: number[]) {
-  return api.post('achievements/pending/read', { ids } satisfies MarkAchievementsRead)
+  return call('POST /achievements/pending/read', { body: { ids } })
 }

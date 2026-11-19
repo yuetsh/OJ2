@@ -7,6 +7,7 @@ import { rankProfileSchema } from './account'
 import { paginatedSchema, sampleUserSchema } from './common'
 import { reactionKeySchema } from './content'
 import { classNameSchema } from './username'
+import type { WebsiteConfig } from './site'
 import { badgeConditionTypeSchema } from './problemset'
 import { problemLanguageSchema, runnableLanguageSchema } from './language'
 import {
@@ -66,6 +67,15 @@ export type ProblemAnswer = z.infer<typeof problemAnswerSchema>
 export type ProblemTestCaseScore = z.infer<typeof problemTestCaseScoreSchema>
 export type AdminAnnouncement = z.infer<typeof adminAnnouncementSchema>
 export type AdminAnnouncementListItem = z.infer<typeof adminAnnouncementListItemSchema>
+
+export interface AdminAnnouncementEndpoints {
+  'GET /admin/announcements': { query: { offset?: number; limit?: number }; response: AdminAnnouncementList }
+  /** 201 */
+  'POST /admin/announcements': { body: CreateAnnouncementRequest; response: AdminAnnouncement }
+  'GET /admin/announcements/:id': { response: AdminAnnouncement }
+  'PUT /admin/announcements/:id': { body: UpdateAnnouncementRequest; response: AdminAnnouncement }
+  'DELETE /admin/announcements/:id': { response: null }
+}
 
 // ---------------------------------------------------------------- 教程 / 练习
 
@@ -280,6 +290,17 @@ export const createAchievementRequestSchema = z.object({
 
 export const updateAchievementRequestSchema = createAchievementRequestSchema
 
+export interface AdminAchievementEndpoints {
+  /** 下拉框的可选项，就是代码里注册了哪些指标 */
+  'GET /admin/achievement-metrics': { response: AchievementMetric[] }
+  'GET /admin/achievements': { response: AdminAchievement[] }
+  'GET /admin/achievements/:id': { response: AdminAchievement }
+  /** 201 */
+  'POST /admin/achievements': { body: CreateAchievementRequest; response: AdminAchievement }
+  'PUT /admin/achievements/:id': { body: UpdateAchievementRequest; response: AdminAchievement }
+  'DELETE /admin/achievements/:id': { response: null }
+}
+
 // ---------------------------------------------------------------- 用户管理
 
 export const adminUserSchema = z.object({
@@ -346,6 +367,30 @@ export const deleteUsersRequestSchema = z.object({
 })
 
 export const resetPasswordResponseSchema = z.object({ password: z.string() })
+
+/** 批量建号的结果。`addedClasses`：这批里的新班级，后端已经顺手加进了班级列表 */
+export interface ImportUsersResponse {
+  imported: number
+  addedClasses: string[]
+}
+
+export interface AdminAccountEndpoints {
+  /** 后台的用户排名，没有 100 名上限。keyword 是班号（251 / ks251）就按班圈，否则按用户名 */
+  'GET /admin/rankings/users': { query: { offset?: number; limit?: number; keyword?: string }; response: AdminUserRank }
+  /** className 的 NO_CLASS 是「没填班级」；orderBy 认 -online / -lastLogin / username，别的按建号时间 */
+  'GET /admin/users': {
+    query: { offset?: number; limit?: number; keyword?: string; type?: string; orderBy?: string; className?: string }
+    response: AdminUserList
+  }
+  'POST /admin/users/check': { body: CheckUsernamesRequest; response: CheckUsernamesResponse }
+  'GET /admin/users/:id': { response: AdminUser }
+  'PUT /admin/users/:id': { body: UpdateUserRequest; response: AdminUser }
+  /** 批量建号，201 */
+  'POST /admin/users': { body: ImportUsersRequest; response: ImportUsersResponse }
+  /** 有提交、题目等历史数据的删不掉（409 user-in-use），要改成禁用 */
+  'DELETE /admin/users': { body: DeleteUsersRequest; response: { deleted: number } }
+  'POST /admin/users/:id/reset-password': { response: ResetPasswordResponse }
+}
 
 // ---------------------------------------------------------------- 站点配置 / 运维
 
@@ -434,6 +479,25 @@ export const uploadImageResponseSchema = z.object({
   msg: z.string(),
   filePath: z.string(),
 })
+
+export interface AdminConfEndpoints {
+  'GET /admin/website': { response: WebsiteConfig }
+  /** 改完推给所有开着页面的人，不回新配置 */
+  'POST /admin/website': { body: UpdateWebsiteConfigRequest; response: null }
+  'GET /admin/judge-servers': { response: JudgeServerList }
+  'DELETE /admin/judge-servers/:hostname': { response: null }
+  'GET /admin/orphan-test-cases': { response: OrphanTestCase[] }
+  /** 不给 id 是全删 */
+  'DELETE /admin/orphan-test-cases': { query: { id?: string }; response: { deleted: number } }
+  'GET /admin/orphan-images': { response: OrphanImage[] }
+  /** 不带参数是全删；带 folder 只删那个目录的，再带 name 只删一张 */
+  'DELETE /admin/orphan-images': { query: { folder?: OrphanImage['folder']; name?: string }; response: { deleted: number } }
+  'GET /admin/dashboard': { response: DashboardInfo }
+  /** 后台首页「抽一个人」：这个班随机 10 个显示用的名字 */
+  'GET /admin/random-usernames': { query: { classroom: string }; response: string[] }
+  /** multipart，字段名 image。失败也是 200，看 success（编辑器约定的形状） */
+  'POST /admin/upload-image': { body: FormData; response: UploadImageResponse }
+}
 
 // ---------------------------------------------------------------- 比赛管理
 
@@ -709,6 +773,29 @@ export const gradeTrendSchema = z.object({
     }),
   ),
 })
+
+export interface AdminTagEndpoints {
+  'GET /admin/problem-tags': { query: { keyword?: string }; response: AdminTag[] }
+  /** 改名撞上已有标签就是合并 */
+  'PUT /admin/problem-tags/:id': { body: RenameTagRequest; response: RenameTagResponse }
+  'PUT /admin/problem-tags/:id/category': { body: SetTagCategoryRequest; response: null }
+  'DELETE /admin/problem-tags/:id': { response: null }
+  'POST /admin/problems/batch-tag': { body: BatchProblemTagRequest; response: BatchProblemTagResponse }
+  /** 切换一道题让不让学生看到，回切换之后的 */
+  'PUT /admin/problems/:id/visibility': { response: { visible: boolean } }
+  'POST /admin/problems/batch-visible': { body: BatchProblemVisibleRequest; response: { problemCount: number } }
+  /** 照 Python 标准答案让 AI 画参考流程图 */
+  'POST /admin/problems/flowchart': { body: GenerateFlowchartRequest; response: GenerateFlowchartResponse }
+}
+
+/** start 是时间段的起点（ISO），不给就是全部时间 */
+type StuckQuery = { className?: string; start?: string }
+
+export interface AdminAnalyticsEndpoints {
+  'GET /admin/problem-analytics/stuck': { query: StuckQuery; response: StuckProblem[] }
+  'GET /admin/problem-analytics/stuck/:id': { query: StuckQuery; response: StuckProblemDetail }
+  'GET /admin/problem-analytics/grades': { query: { grade?: string; compare?: string }; response: GradeTrend }
+}
 
 // ---------------------------------------------------------------- 自学情况
 

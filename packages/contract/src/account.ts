@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 import { sampleUserSchema } from './common'
 import { achievementRaritySchema } from './achievement'
-import { userProfileSchema } from './auth'
+import { userProfileSchema, type UserProfile } from './auth'
 
 /** 个性签名最多几个字。以前是 256，排名上要露出来后改成 30（九成签名本来就不超过 26 字） */
 export const MOOD_MAX = 30
@@ -184,3 +184,22 @@ export type ProfileSolved = z.infer<typeof profileSolvedSchema>
 export type ProfileUnsolved = z.infer<typeof profileUnsolvedSchema>
 export type ProfileAchievement = z.infer<typeof profileAchievementSchema>
 export type ProfileOverview = z.infer<typeof profileOverviewSchema>
+
+export interface AccountEndpoints {
+  /** 注册，201 */
+  'POST /users': { body: RegisterRequest; response: { ok: true } }
+  /** 没登录回 null：不让匿名经排名枚举用户名再批量拿资料 */
+  'GET /profiles/:username': { response: UserProfile | null }
+  'GET /profiles/:username/overview': { response: ProfileOverview }
+  'PUT /me/profile': { body: UpdateProfileRequest; response: UserProfile }
+  /** multipart，字段名 image */
+  'POST /me/avatar': { body: FormData; response: { avatar: string } }
+  /** 退回默认头像 */
+  'DELETE /me/avatar': { response: { avatar: string } }
+  /** 认不出的 scope 一律当 global */
+  'GET /rankings/weekly': { query: { scope?: 'global' | 'class' }; response: WeeklyRank }
+  'GET /me/knowledge': { response: KnowledgeMap }
+  'GET /problems/:displayId/rank': { response: ProblemRank }
+  /** 目前没有前端在调 */
+  'POST /me/problem-display-ids/refresh': { response: null }
+}

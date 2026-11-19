@@ -84,3 +84,10 @@ export type AchievementRarity = z.infer<typeof achievementRaritySchema>
 export type AchievementNotification = z.infer<typeof achievementNotificationSchema>
 
 export type MarkAchievementsRead = z.infer<typeof markAchievementsReadSchema>
+
+export interface AchievementEndpoints {
+  /** 不给 username 看自己的 */
+  'GET /achievements': { query: { username?: string }; response: AchievementList }
+  'GET /achievements/pending': { response: PendingAchievement[] }
+  'POST /achievements/pending/read': { body: MarkAchievementsRead; response: null }
+}

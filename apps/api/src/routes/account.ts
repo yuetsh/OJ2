@@ -8,8 +8,6 @@ import {
   type KnowledgeLevel,
   type KnowledgeMap,
   type ProfileOverview,
-  type ProblemRank,
-  type WeeklyRank,
   type WeeklyRankItem,
 } from '@oj2/contract'
 import { and, count, countDistinct, desc, eq, gte, inArray, isNull, lt, lte, max, min, notExists, or, sql } from 'drizzle-orm'
@@ -20,7 +18,8 @@ import { hashPassword } from '../auth/password'
 import { optionalAuth, requireAuth, type AppEnv } from '../auth/middleware'
 import { config } from '../config'
 import { db, schema } from '../db'
-import { failure, parseBody, success } from '../http'
+import { endpoints } from '../endpoint'
+import { failure, parseBody } from '../http'
 import { JudgeStatus } from '../judge/status'
 import { getBooleanOption } from '../services/options'
 import { sniffImageExtension } from '../services/image'
@@ -33,6 +32,7 @@ import { isTeacherOrAbove } from '../auth/roles'
 import { sampleUser } from '../services/users'
 
 export const accountRoutes = new Hono<AppEnv>()
+const route = endpoints(accountRoutes)
 
 /**
  * 注册限流：按 IP 每小时 100 个号，只数成功的。拦的是脚本批量造号；
@@ -40,7 +40,7 @@ export const accountRoutes = new Hono<AppEnv>()
  */
 const REGISTER_PER_IP: AttemptRule = { limit: 100, windowSeconds: 60 * 60 }
 
-accountRoutes.post('/users', async (c) => {
+route('POST /users', async (c, ok) => {
   const parsed = await parseBody(c, registerRequestSchema, 'Invalid registration payload')
   if (!parsed.success) return parsed.response
   if (!(await getBooleanOption('allow_register', true))) {
@@ -97,14 +97,14 @@ accountRoutes.post('/users', async (c) => {
     })
   })
   await countAttempt(registerKey, REGISTER_PER_IP)
-  return success(c, { ok: true }, 201)
+  return ok({ ok: true }, 201)
 })
 
-accountRoutes.get('/profiles/:username', optionalAuth, async (c) => {
+route('GET /profiles/:username', optionalAuth, async (c, ok) => {
   // 对齐旧后端 account/views/oj.py 的 UserProfileAPI.get 首行：
   // `if not user.is_authenticated: return self.success()` —— 匿名一律返回空，
   // 否则用户名可经排名接口（/rankings/board）公开枚举，进而不登录就批量收集全校学生的邮箱与最后登录时间。
-  if (!c.get('user')) return success(c, null)
+  if (!c.get('user')) return ok(null)
   const [target] = await db
     .select({ id: schema.user.id })
     .from(schema.user)
@@ -113,14 +113,14 @@ accountRoutes.get('/profiles/:username', optionalAuth, async (c) => {
   if (!target) return failure(c, 404, 'user-not-found', 'User does not exist')
   const profile = await getUserProfileById(target.id, c.get('user')?.id === target.id)
   if (!profile) return failure(c, 404, 'profile-not-found', 'User profile does not exist')
-  return success(c, profile)
+  return ok(profile)
 })
 
 /**
  * 个人主页那一页的数据（设计稿「我的主页与设置」定稿）。看的人是本人、同学还是老师，
  * 由这里裁：交过没做对的题和知识点只给本人和老师；不计入排名只告诉本人和老师。
  */
-accountRoutes.get('/profiles/:username/overview', requireAuth, async (c) => {
+route('GET /profiles/:username/overview', requireAuth, async (c, ok) => {
   const viewer = c.get('user')!
   const [target] = await db
     .select({
@@ -235,7 +235,7 @@ accountRoutes.get('/profiles/:username/overview', requireAuth, async (c) => {
       classRank: me ? { rank: me.rank, total: classStandings.length } : null,
     }
   }
-  return success(c, {
+  return ok({
     firstSubmissionAt: times[0]?.first ?? null,
     latestSubmissionAt: times[0]?.latest ?? null,
     activeDays: times[0]?.activeDays ?? 0,
@@ -258,10 +258,10 @@ accountRoutes.get('/profiles/:username/overview', requireAuth, async (c) => {
     knowledge,
     versus,
     achievements: { total: achievementTotal[0]?.total ?? 0, unlocked: achievements },
-  } satisfies ProfileOverview)
+  })
 })
 
-accountRoutes.put('/me/profile', requireAuth, async (c) => {
+route('PUT /me/profile', requireAuth, async (c, ok) => {
   const parsed = await parseBody(c, updateProfileRequestSchema, 'Invalid profile payload')
   if (!parsed.success) return parsed.response
   const values = Object.fromEntries(Object.entries(parsed.data).map(([key, value]) => [key, value === '' ? null : value]))
@@ -274,10 +274,10 @@ accountRoutes.put('/me/profile', requireAuth, async (c) => {
   }
   const profile = await getUserProfileById(c.get('user')!.id, true)
   if (!profile) return failure(c, 404, 'profile-not-found', 'User profile does not exist')
-  return success(c, profile)
+  return ok(profile)
 })
 
-accountRoutes.post('/me/avatar', requireAuth, async (c) => {
+route('POST /me/avatar', requireAuth, async (c, ok) => {
   const body: Record<string, string | File> = await c.req.parseBody().catch(() => ({}))
   const image = body.image
   if (!(image instanceof File)) return failure(c, 400, 'invalid-file', 'Invalid file content')
@@ -295,17 +295,17 @@ accountRoutes.post('/me/avatar', requireAuth, async (c) => {
     .update(schema.userProfile)
     .set({ avatar })
     .where(eq(schema.userProfile.userId, c.get('user')!.id))
-  return success(c, { avatar })
+  return ok({ avatar })
 })
 
 /** 不用图片了，退回默认头像（前端画成名字最后一个字，见 RankAvatar.vue） */
-accountRoutes.delete('/me/avatar', requireAuth, async (c) => {
+route('DELETE /me/avatar', requireAuth, async (c, ok) => {
   const avatar = `${config.avatarUriPrefix}/default.png`
   await db
     .update(schema.userProfile)
     .set({ avatar })
     .where(eq(schema.userProfile.userId, c.get('user')!.id))
-  return success(c, { avatar })
+  return ok({ avatar })
 })
 
 /**
@@ -326,7 +326,7 @@ const ACCEPTED_RESULTS = [JudgeStatus.ACCEPTED, JudgeStatus.AST_CHECK_FAILED]
  * （user_id, problem_id, result, create_time，WHERE contest_id IS NULL）的全部列，
  * 而且外层已经把行数收在「本周的 AC」这一小撮上，不会退化成按人全表回查。
  */
-accountRoutes.get('/rankings/weekly', optionalAuth, async (c) => {
+route('GET /rankings/weekly', optionalAuth, async (c, ok) => {
   const user = c.get('user')
   const scope = c.req.query('scope') === 'class' ? 'class' : 'global'
   const className = scope === 'class' ? (user?.className ?? null) : null
@@ -395,14 +395,14 @@ accountRoutes.get('/rankings/weekly', optionalAuth, async (c) => {
         }) satisfies WeeklyRankItem,
     )
 
-  return success(c, {
+  return ok({
     start,
     scope,
     className,
     total: ranked.length,
     results: ranked.slice(0, WEEKLY_BOARD_SIZE),
     me: ranked.find((row) => row.user.id === user?.id) ?? null,
-  } satisfies WeeklyRank)
+  })
 })
 
 /** 题数少于这个的知识点不参与升级：3 道题的知识点做完就「精通」，没有意义 */
@@ -429,9 +429,9 @@ function levelOf(solved: number, thresholds: number[]) {
  * 我的知识点地图。「做对」按题目算（同一题只算一次），不含比赛提交，
  * 题目只算公开的题库题 —— 和 problemCount 同一个口径，不然会出现 12/10。
  */
-accountRoutes.get('/me/knowledge', requireAuth, async (c) => {
+route('GET /me/knowledge', requireAuth, async (c, ok) => {
   const user = c.get('user')!
-  return success(c, await knowledgeMapOf(user.id, user.className))
+  return ok(await knowledgeMapOf(user.id, user.className))
 })
 
 /** 一个人的知识点地图：「我的知识点」和老师在个人主页上看学生共用 */
@@ -527,7 +527,7 @@ async function knowledgeMapOf(userId: number, className: string | null): Promise
   }
 }
 
-accountRoutes.get('/problems/:displayId/rank', requireAuth, async (c) => {
+route('GET /problems/:displayId/rank', requireAuth, async (c, ok) => {
   const user = c.get('user')!
   const [problem] = await db
     .select({ id: schema.problem.id })
@@ -573,12 +573,12 @@ accountRoutes.get('/problems/:displayId/rank', requireAuth, async (c) => {
       .where(and(classWhere, lte(schema.submission.createTime, first.value)))
     rank = rankRow?.value ?? -1
   }
-  return success(c, {
+  return ok({
     className,
     rank,
     classAcCount: classCount?.value ?? 0,
     allAcCount: all?.value ?? 0,
-  } satisfies ProblemRank)
+  })
 })
 
 /**
@@ -593,7 +593,7 @@ accountRoutes.get('/problems/:displayId/rank', requireAuth, async (c) => {
  * 题目一旦被隐藏或删除，display_ids 就比 ids 短 —— 轻则把编号张冠李戴写进库，
  * 重则 `id_map[k]` KeyError。这里改成按 id 建 Map、查不到就不动。
  */
-accountRoutes.post('/me/problem-display-ids/refresh', requireAuth, async (c) => {
+route('POST /me/problem-display-ids/refresh', requireAuth, async (c, ok) => {
   const user = c.get('user')!
   const [profile] = await db
     .select({ value: schema.userProfile.acmProblemsStatus })
@@ -618,5 +618,5 @@ accountRoutes.post('/me/problem-display-ids/refresh', requireAuth, async (c) => 
     status.problems = problems
     await db.update(schema.userProfile).set({ acmProblemsStatus: status }).where(eq(schema.userProfile.userId, user.id))
   }
-  return success(c, null)
+  return ok(null)
 })

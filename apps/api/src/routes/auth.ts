@@ -1,4 +1,4 @@
-import { loginRequestSchema, refreshTokenRequestSchema, type AuthTokens } from '@oj2/contract'
+import { loginRequestSchema, refreshTokenRequestSchema } from '@oj2/contract'
 import { eq, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 
@@ -7,11 +7,13 @@ import { destroySession, issueTokens, refreshTokens } from '../auth/session'
 import { publishSessionRevoked } from '../events'
 import { hashPassword, verifyPassword } from '../auth/password'
 import { db, schema } from '../db'
-import { failure, parseBody, success } from '../http'
+import { endpoints } from '../endpoint'
+import { failure, parseBody } from '../http'
 import { getUserProfileById } from '../services/profile'
 import { clientIp, countAttempt, lockoutRemaining, resetAttempts, type AttemptRule } from '../services/throttling'
 
 export const authRoutes = new Hono<AppEnv>()
+const route = endpoints(authRoutes)
 
 /**
  * 登录防爆破，两道都只数失败：
@@ -25,7 +27,7 @@ export const authRoutes = new Hono<AppEnv>()
 const LOGIN_PER_USERNAME: AttemptRule = { limit: 10, windowSeconds: 15 * 60 }
 const LOGIN_PER_IP: AttemptRule = { limit: 100, windowSeconds: 15 * 60 }
 
-authRoutes.post('/auth/login', async (c) => {
+route('POST /auth/login', async (c, ok) => {
   const parsed = await parseBody(c, loginRequestSchema, 'Username and password are required')
   if (!parsed.success) return parsed.response
 
@@ -65,10 +67,10 @@ authRoutes.post('/auth/login', async (c) => {
   await db.update(schema.user).set(update).where(eq(schema.user.id, user.id))
   const tokens = await issueTokens(user.id, user.tokenVersion, user.lastLogin)
 
-  return success(c, tokens satisfies AuthTokens)
+  return ok(tokens)
 })
 
-authRoutes.post('/auth/refresh', async (c) => {
+route('POST /auth/refresh', async (c, ok) => {
   const parsed = await parseBody(c, refreshTokenRequestSchema)
   if (!parsed.success) return parsed.response
   const result = await refreshTokens(parsed.data.refreshToken)
@@ -80,11 +82,11 @@ authRoutes.post('/auth/refresh', async (c) => {
   if (!result.tokens) {
     return failure(c, 401, 'refresh-invalid', '登录已过期，请重新登录')
   }
-  return success(c, result.tokens satisfies AuthTokens)
+  return ok(result.tokens)
 })
 
 /** 退出登录。凭 refresh token 而不是 access token：后者可能刚好过期，退出不该因此失败 */
-authRoutes.post('/auth/logout', async (c) => {
+route('POST /auth/logout', async (c, ok) => {
   const parsed = await parseBody(c, refreshTokenRequestSchema)
   if (!parsed.success) return parsed.response
   const sid = await destroySession(parsed.data.refreshToken)
@@ -92,14 +94,14 @@ authRoutes.post('/auth/logout', async (c) => {
   // 立刻清掉，不用等最多 60 秒的会话巡检。
   // 按会话而不是按用户：这个人在别的设备上的登录是另一张会话，不该被牵连。
   if (sid) await publishSessionRevoked({ sid }, 'session-ended')
-  return success(c, null)
+  return ok(null)
 })
 
-authRoutes.get('/me', optionalAuth, async (c) => {
+route('GET /me', optionalAuth, async (c, ok) => {
   const authUser = c.get('user')
-  if (!authUser) return success(c, null)
+  if (!authUser) return ok(null)
 
   const data = await getUserProfileById(authUser.id, true)
   if (!data) return failure(c, 404, 'profile-not-found', 'User profile does not exist')
-  return success(c, data)
+  return ok(data)
 })

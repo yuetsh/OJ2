@@ -4,17 +4,13 @@ import {
   deleteUsersRequestSchema,
   displayName,
   legacyClassOf,
-  type CheckUsernamesResponse,
   importUsersRequestSchema,
   STUDENT_ROLES,
   updateUserRequestSchema,
   type AdminType,
   type AdminUser,
-  type AdminUserList,
-  type AdminUserRank,
   type ProblemPermission,
   type RankProfile,
-  type ResetPasswordResponse,
 } from '@oj2/contract'
 import { randomInt } from 'node:crypto'
 import { z } from 'zod'
@@ -26,7 +22,8 @@ import { isUserOnline, onlineUserIds } from '../../auth/presence'
 import { revokeUserSessions } from '../../auth/session'
 import { requireSuperAdmin, type AppEnv } from '../../auth/middleware'
 import { db, schema } from '../../db'
-import { failure, parseBody, success } from '../../http'
+import { endpoints } from '../../endpoint'
+import { failure, parseBody } from '../../http'
 import { classCondition, classKeywordCondition, sampleUser } from '../../services/users'
 import { queryInteger } from '../helpers'
 import { publishConfigUpdate } from '../../events'
@@ -34,6 +31,7 @@ import { getWebsiteOptions } from '../../services/options'
 import { usernameCondition } from '../../services/username-search'
 
 export const adminAccountRoutes = new Hono<AppEnv>()
+const route = endpoints(adminAccountRoutes, '/admin')
 
 /**
  * 旧 UserAdminAPI.put 按 admin_type 归一 problem_permission：
@@ -92,7 +90,7 @@ function selectUser(id: number) {
  * 排序：AC 降序 → 提交数升序 → id 升序，第三档保证翻页稳定。
  * 和排名页不是一个口径：排名页同分按先做到排，见 services/ranking.ts。
  */
-adminAccountRoutes.get('/rankings/users', requireSuperAdmin, async (c) => {
+route('GET /admin/rankings/users', requireSuperAdmin, async (c, ok) => {
   const limit = queryInteger(c.req.query('limit'), 10, { min: 1, max: 250 })
   const offset = queryInteger(c.req.query('offset'), 0, { min: 0 })
   const keyword = c.req.query('keyword')?.trim()
@@ -115,7 +113,7 @@ adminAccountRoutes.get('/rankings/users', requireSuperAdmin, async (c) => {
       .offset(offset),
   ])
 
-  return success(c, {
+  return ok({
     results: rows.map(
       ({ profile, user }) =>
         ({
@@ -130,10 +128,10 @@ adminAccountRoutes.get('/rankings/users', requireSuperAdmin, async (c) => {
         }) satisfies RankProfile,
     ),
     total: totalRows[0]?.value ?? 0,
-  } satisfies AdminUserRank)
+  })
 })
 
-adminAccountRoutes.get('/users', requireSuperAdmin, async (c) => {
+route('GET /admin/users', requireSuperAdmin, async (c, ok) => {
   const limit = queryInteger(c.req.query('limit'), 10, { min: 1, max: 250 })
   const offset = queryInteger(c.req.query('offset'), 0, { min: 0 })
   const filters = []
@@ -191,11 +189,11 @@ adminAccountRoutes.get('/users', requireSuperAdmin, async (c) => {
       .limit(limit)
       .offset(offset),
   ])
-  return success(c, {
+  return ok({
     results: rows.map((row) => serialize(row, online.has(row.user.id))),
     total: totalRows[0]?.value ?? 0,
     neverLoggedIn: totalRows[0]?.neverLoggedIn ?? 0,
-  } satisfies AdminUserList)
+  })
 })
 
 /**
@@ -234,12 +232,12 @@ async function takenUsernames(names: string[]) {
  * 批量建号之前查重（批量建号页边粘名单边查）：这个班里已经有谁了，以及每个名字会建成什么用户名
  * （名字被别的班、注册的号占了就加数字）。导入时后端还会再查一遍同班同名，这里只是让老师提前看到
  */
-adminAccountRoutes.post('/users/check', requireSuperAdmin, async (c) => {
+route('POST /admin/users/check', requireSuperAdmin, async (c, ok) => {
   const parsed = await parseBody(c, checkUsernamesRequestSchema)
   if (!parsed.success) return parsed.response
   const { className, names } = parsed.data
   const [existing, taken] = await Promise.all([classmatesNamed(className, names), takenUsernames(names)])
-  return success(c, { existing, usernames: suggestUsernames(names, taken) } satisfies CheckUsernamesResponse)
+  return ok({ existing, usernames: suggestUsernames(names, taken) })
 })
 
 /**
@@ -255,13 +253,13 @@ function suggestUsernames(names: string[], taken: Set<string>) {
   })
 }
 
-adminAccountRoutes.get('/users/:id', requireSuperAdmin, async (c) => {
+route('GET /admin/users/:id', requireSuperAdmin, async (c, ok) => {
   const [row] = await selectUser(queryInteger(c.req.param('id'), 0, { min: 1 }))
   if (!row) return failure(c, 404, 'user-not-found', 'User does not exist')
-  return success(c, serialize(row, await isUserOnline(row.user.id)))
+  return ok(serialize(row, await isUserOnline(row.user.id)))
 })
 
-adminAccountRoutes.put('/users/:id', requireSuperAdmin, async (c) => {
+route('PUT /admin/users/:id', requireSuperAdmin, async (c, ok) => {
   const id = queryInteger(c.req.param('id'), 0, { min: 1 })
   const parsed = await parseBody(c, updateUserRequestSchema)
   if (!parsed.success) return parsed.response
@@ -335,10 +333,10 @@ adminAccountRoutes.put('/users/:id', requireSuperAdmin, async (c) => {
   }
 
   const [row] = await selectUser(id)
-  return success(c, serialize(row!, await isUserOnline(id)))
+  return ok(serialize(row!, await isUserOnline(id)))
 })
 
-adminAccountRoutes.post('/users', requireSuperAdmin, async (c) => {
+route('POST /admin/users', requireSuperAdmin, async (c, ok) => {
   const parsed = await parseBody(c, importUsersRequestSchema)
   if (!parsed.success) return parsed.response
   const rows = parsed.data.users
@@ -497,7 +495,7 @@ adminAccountRoutes.post('/users', requireSuperAdmin, async (c) => {
       .onConflictDoUpdate({ target: schema.optionsSysoptions.key, set: { value: next } })
     await publishConfigUpdate('classList', next)
   }
-  return success(c, { imported: created, addedClasses: missing }, 201)
+  return ok({ imported: created, addedClasses: missing }, 201)
 })
 
 /**
@@ -515,7 +513,7 @@ function isForeignKeyViolation(error: unknown) {
 /** 「这人还有提交」的信号。提交那张表没有外键，拦不住，只能自己查出来再把事务掀了 */
 class UserHasSubmissionsError extends Error {}
 
-adminAccountRoutes.delete('/users', requireSuperAdmin, async (c) => {
+route('DELETE /admin/users', requireSuperAdmin, async (c, ok) => {
   const parsed = await parseBody(c, deleteUsersRequestSchema, 'ids is required')
   if (!parsed.success) return parsed.response
   const me = c.get('user')!.id
@@ -553,7 +551,7 @@ adminAccountRoutes.delete('/users', requireSuperAdmin, async (c) => {
 
       return tx.delete(schema.user).where(inArray(schema.user.id, parsed.data.ids)).returning({ id: schema.user.id })
     })
-    return success(c, { deleted: deleted.length })
+    return ok({ deleted: deleted.length })
   } catch (error) {
     // 只有外键冲突（23503）和上面那条提交检查才是「这人还有历史数据」。以前这里是裸
     // catch，连接断了、语句超时也照报这句，超管会照着提示去禁用账号，真正的故障一直没人看见
@@ -562,7 +560,7 @@ adminAccountRoutes.delete('/users', requireSuperAdmin, async (c) => {
   }
 })
 
-adminAccountRoutes.post('/users/:id/reset-password', requireSuperAdmin, async (c) => {
+route('POST /admin/users/:id/reset-password', requireSuperAdmin, async (c, ok) => {
   const id = queryInteger(c.req.param('id'), 0, { min: 1 })
   const [existing] = await db.select({ id: schema.user.id }).from(schema.user).where(eq(schema.user.id, id)).limit(1)
   if (!existing) return failure(c, 404, 'user-not-found', 'User does not exist')
@@ -577,5 +575,5 @@ adminAccountRoutes.post('/users/:id/reset-password', requireSuperAdmin, async (c
     .where(eq(schema.user.id, id))
   // 旧密码登出来的会话立刻作废，理由同 PUT /users/:id
   await revokeUserSessions(id, 'session-ended')
-  return success(c, { password } satisfies ResetPasswordResponse)
+  return ok({ password })
 })

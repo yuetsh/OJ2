@@ -59,3 +59,13 @@ export type LoginRequest = z.input<typeof loginRequestSchema>
 export type RefreshTokenRequest = z.input<typeof refreshTokenRequestSchema>
 export type SessionUser = z.infer<typeof sessionUserSchema>
 export type UserProfile = z.infer<typeof userProfileSchema>
+
+export interface AuthEndpoints {
+  'POST /auth/login': { body: LoginRequest; response: AuthTokens }
+  /** 换 token。前端在 utils/auth.ts 里裸 fetch（走 call 会再去换 token，绕回自己），不走 call */
+  'POST /auth/refresh': { body: RefreshTokenRequest; response: AuthTokens }
+  /** 凭 refresh token 退出，不凭 access token：后者可能刚好过期 */
+  'POST /auth/logout': { body: RefreshTokenRequest; response: null }
+  /** 没登录回 null。前端拿到再过契约闸门（shared/api.ts 的 getProfile） */
+  'GET /me': { response: UserProfile | null }
+}

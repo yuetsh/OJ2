@@ -245,3 +245,15 @@ export type ClassPkCell = z.infer<typeof classPkCellSchema>
 export type ClassPkProblem = z.infer<typeof classPkProblemSchema>
 export type ClassPkClass = z.infer<typeof classPkClassSchema>
 export type ClassPk = z.infer<typeof classPkSchema>
+
+export interface RankingEndpoints {
+  /** 老师用 className 选班（不给就是最近上课的班）；full=1 把中间折起来的那段也要回来 */
+  'GET /rankings/board': { query: { scope: RankScope; period: RankPeriod; className?: string; full?: 1 }; response: RankBoard }
+  'GET /rankings/classes': { response: ClassBattleItem[] }
+  'GET /rankings/class-detail': { query: { className: string }; response: ClassDetail }
+  /** classes 是逗号分隔的班号；不给就用自己的班 */
+  'GET /rankings/pk': { query: { period?: ClassPkPeriod; classes?: string }; response: ClassPk }
+  'GET /rankings/champions': { query: { className?: string }; response: WeeklyChampion[] }
+  'PUT /rankings/hidden/:userId': { body: RankHiddenRequest; response: null }
+  'DELETE /rankings/mood/:userId': { response: null }
+}

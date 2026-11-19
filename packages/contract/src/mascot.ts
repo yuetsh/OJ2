@@ -353,3 +353,16 @@ export const adminMascotStatsSchema = z.object({
   ),
 })
 export type AdminMascotStats = z.infer<typeof adminMascotStatsSchema>
+
+export interface MascotEndpoints {
+  /** 记一条互动。限流、换衣服鱼不够、前台发来的 daily 都是静默不记，照样回 null */
+  'POST /mascot/events': { body: MascotEventInput; response: null }
+  'GET /mascot/profile': { response: MascotProfile }
+  'GET /mascot/journal': { response: MascotJournal }
+  'GET /mascot/of/:username': { response: MascotVisit }
+}
+
+export interface AdminMascotEndpoints {
+  /** start 是时间段的起点（ISO），不给就是从有记录那天起 */
+  'GET /admin/mascot/stats': { query: { start?: string }; response: AdminMascotStats }
+}

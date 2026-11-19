@@ -14,12 +14,28 @@
  * 还没迁过来的接口不在表里，照旧走 `success()` / `api.get<T>()`；
  * `check:routes` 会报还剩多少条没迁、以及表里有却没注册的键。
  */
-import type { AdminLearnEndpoints, AdminProblemSetEndpoints, AdminTutorialEndpoints } from './admin'
+import type {
+  AdminLearnEndpoints,
+  AdminProblemSetEndpoints,
+  AdminTutorialEndpoints,
+  AdminAccountEndpoints,
+  AdminAchievementEndpoints,
+  AdminAnalyticsEndpoints,
+  AdminAnnouncementEndpoints,
+  AdminConfEndpoints,
+  AdminTagEndpoints,
+} from './admin'
 import type { ContentEndpoints } from './content'
 import type { HomeEndpoints } from './home'
 import type { LabelingEndpoints } from './labeling'
 import type { ProblemSetEndpoints } from './problemset'
 import type { AdminLessonEndpoints, TaskEndpoints } from './task'
+import type { AccountEndpoints } from './account'
+import type { AchievementEndpoints } from './achievement'
+import type { AuthEndpoints } from './auth'
+import type { AdminMascotEndpoints, MascotEndpoints } from './mascot'
+import type { RankingEndpoints } from './ranking'
+import type { SiteEndpoints } from './site'
 
 /**
  * 回的不是 JSON 信封（图片、文件下载、流）。后端 handler 自己 `new Response`，
@@ -37,7 +53,20 @@ export type Endpoints = LabelingEndpoints &
   AdminProblemSetEndpoints &
   TaskEndpoints &
   AdminLessonEndpoints &
-  HomeEndpoints
+  HomeEndpoints &
+  AuthEndpoints &
+  AccountEndpoints &
+  AdminAccountEndpoints &
+  SiteEndpoints &
+  AdminConfEndpoints &
+  AdminAnnouncementEndpoints &
+  RankingEndpoints &
+  AchievementEndpoints &
+  AdminAchievementEndpoints &
+  MascotEndpoints &
+  AdminMascotEndpoints &
+  AdminAnalyticsEndpoints &
+  AdminTagEndpoints
 
 export type EndpointKey = keyof Endpoints
 export type EndpointMethod = 'GET' | 'POST' | 'PUT' | 'DELETE'

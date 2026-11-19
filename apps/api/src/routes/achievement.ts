@@ -1,22 +1,17 @@
-import {
-  markAchievementsReadSchema,
-  STUDENT_ROLES,
-  type Achievement,
-  type AchievementClassBoard,
-  type AchievementList,
-  type PendingAchievement,
-} from '@oj2/contract'
+import { markAchievementsReadSchema, STUDENT_ROLES, type Achievement, type AchievementClassBoard, type PendingAchievement } from '@oj2/contract'
 import { and, asc, count, desc, eq, inArray, isNull, notLike, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 
 import { requireAuth, type AppEnv } from '../auth/middleware'
 import { db, schema } from '../db'
-import { failure, parseBody, success } from '../http'
+import { endpoints } from '../endpoint'
+import { failure, parseBody } from '../http'
 import { isMascotMetric, MASCOT_METRIC_PREFIX } from '../services/mascot-achievements'
 import { currentWeekStreak } from '../services/problem-progress'
 import { asRecord } from '../util'
 
 export const achievementRoutes = new Hono<AppEnv>()
+const route = endpoints(achievementRoutes)
 
 async function resolveUser(requested: string | undefined, currentId: number) {
   if (!requested) {
@@ -54,7 +49,7 @@ function pendingData(row: { achievement: typeof schema.achievement.$inferSelect 
   } satisfies PendingAchievement
 }
 
-achievementRoutes.get('/achievements', requireAuth, async (c) => {
+route('GET /achievements', requireAuth, async (c, ok) => {
   const me = c.get('user')!
   const target = await resolveUser(c.req.query('username'), me.id)
   if (!target) return failure(c, 404, 'user-not-found', '用户不存在')
@@ -104,11 +99,11 @@ achievementRoutes.get('/achievements', requireAuth, async (c) => {
     } satisfies Achievement
   })
   const classBoard = target.id === me.id && target.className ? await buildClassBoard(target) : null
-  return success(c, {
+  return ok({
     username: target.username,
     achievements: result,
     classBoard,
-  } satisfies AchievementList)
+  })
 })
 
 /** 本班 = 同一个班级的学生（含学生管理员），停用的不算 */
@@ -172,17 +167,17 @@ async function buildClassBoard(target: { id: number; className: string | null })
   }
 }
 
-achievementRoutes.get('/achievements/pending', requireAuth, async (c) => {
+route('GET /achievements/pending', requireAuth, async (c, ok) => {
   const rows = await db
     .select({ record: schema.userAchievement, achievement: schema.achievement })
     .from(schema.userAchievement)
     .innerJoin(schema.achievement, eq(schema.userAchievement.achievementId, schema.achievement.id))
     .where(and(eq(schema.userAchievement.userId, c.get('user')!.id), eq(schema.userAchievement.notified, false), eq(schema.achievement.visible, true)))
     .orderBy(asc(schema.userAchievement.unlockTime))
-  return success(c, rows.map(pendingData))
+  return ok(rows.map(pendingData))
 })
 
-achievementRoutes.post('/achievements/pending/read', requireAuth, async (c) => {
+route('POST /achievements/pending/read', requireAuth, async (c, ok) => {
   const parsed = await parseBody(c, markAchievementsReadSchema, 'Invalid achievement ids')
   if (!parsed.success) return parsed.response
   if (parsed.data.ids.length > 0) {
@@ -191,5 +186,5 @@ achievementRoutes.post('/achievements/pending/read', requireAuth, async (c) => {
       .set({ notified: true })
       .where(and(eq(schema.userAchievement.userId, c.get('user')!.id), inArray(schema.userAchievement.achievementId, parsed.data.ids)))
   }
-  return success(c, null)
+  return ok(null)
 })
