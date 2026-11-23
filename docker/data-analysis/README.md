@@ -100,7 +100,7 @@ compose 里一起改 —— 同名重建的话 `up -d` 会静默用机器上的�
 api 的 `DATA_ANALYSIS_SOCKET=/run/data-analysis/data-analysis.sock`）。在服务器上跑冒烟：
 
 ```bash
-docker run --rm -v docker_data-analysis-run:/run/data-analysis -v "$PWD":/w -w /w oven/bun:1.4.4 \
+docker run --rm -v docker_data-analysis-run:/run/data-analysis -v "$PWD":/w -w /w oven/bun:1.4.5 \
   sh -c 'DATA_ANALYSIS_SOCKET=/run/data-analysis/data-analysis.sock bun docker/data-analysis/smoke.ts'
 ```
 
