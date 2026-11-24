@@ -18,7 +18,7 @@
 set -euo pipefail
 
 # 机房 compose.school.yml 用到的全部镜像。加了新服务要在这里加上，否则机房拉不到
-IMAGES=(oj2-api:latest oj2-web:latest oj2-judge-3:latest redis:8-alpine iconify/api:latest)
+IMAGES=(oj2-api:latest oj2-web:latest oj2-judge-3:latest oj2-data-analysis-3:latest redis:8-alpine iconify/api:latest)
 
 read -r -a args <<<"${SSH_ORIGINAL_COMMAND:-${*:-}}"
 

@@ -161,7 +161,7 @@ jobs:
   school:
     needs: deploy
     runs-on: oj2-deploy
-    # 服务器到机房约 1MB/s，oj2-api 一换就是三四分钟；五个镜像全换约八分钟
+    # 服务器到机房约 1MB/s，oj2-api 一换就是三四分钟；六个镜像全换约十分钟
     timeout-minutes: 30
     env:
       # 开发机 ~/.ssh/config 里的主机名：经服务器 frp 的 8822 进机房，开发机在不在学校都连得上

@@ -168,7 +168,7 @@ matplotlib 代码，和判题机同一个路数：本机 `docker/data-analysis/b
 `deploy.sh` 起栈前会查它在不在，不在就停下并给出这三条命令。**第一次上「数据分析」时必须先 load
 它再 push**，否则 CI 部署会停在这道自检上。它不联网，和 api 之间走 `data-analysis-run` 卷里的 unix socket；
 上线后在服务器上跑一次 `DATA_ANALYSIS_SOCKET=… bun docker/data-analysis/smoke.ts` 量 2 核上的真实耗时。细节见
-`docker/data-analysis/README.md`。机房那套没加它（compose.school.yml 里没有），机房站点上「数据分析」用不了。
+`docker/data-analysis/README.md`。机房那套也有（2026-11-24 加的，`compose.school.yml`），镜像和别的一样由 `school-deploy.sh` 从服务器搬，机房 28 核，并发默认 8。
 
 ### 图标走本站的 oj-iconify
 
@@ -213,7 +213,7 @@ rsync 仓库到机房（经 `~/.ssh/config` 的 `fschool`，即服务器 frp 的
 机房关机或断网时只有 `school` 这一项红，服务器那边不受影响；修好后在 Actions 页面重跑这个 job，
 或者到机房 `cd /root/OJDeploy/OJ2 && docker/school-deploy.sh`（`--check` 只自检、看哪些镜像要换）。
 
-服务器到机房约 1MB/s：只改了前端时只换 `oj2-web`（几十秒）；后端一改 `oj2-api` 就要三四分钟；五个全换约八分钟。
+服务器到机房约 1MB/s：只改了前端时只换 `oj2-web`（几十秒）；后端一改 `oj2-api` 就要三四分钟；六个全换约十分钟。
 
 **拉镜像的钥匙**是机房 `/root/.ssh/oj2_school_pull`，在服务器 `/root/.ssh/authorized_keys` 里绑死成
 

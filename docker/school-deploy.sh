@@ -105,5 +105,14 @@ total=$(curl -s "$BASE/api/problems" | sed -nE 's/.*"total": *([0-9]+).*/\1/p')
 ok "首页、站点配置、后台 401、题目 $total 道"
 [ "$(code '/iconify/noto.json?icons=owl')" = 200 ] || die "/iconify 取不到图标（oj-iconify 没起来，或 Caddyfile 没转）"
 ok "图标"
+[ "$(docker inspect -f '{{.State.Running}}' oj-data-analysis 2>/dev/null)" = true ] \
+  || { docker logs --tail 30 oj-data-analysis >&2; die "oj-data-analysis 没在跑"; }
+for _ in $(seq 1 20); do
+  docker exec oj-api test -S /run/data-analysis/data-analysis.sock && break
+  sleep 3
+done
+docker exec oj-api test -S /run/data-analysis/data-analysis.sock \
+  || die "oj-api 里看不到数据分析的 socket（data-analysis-run 卷没挂上，或运行器没起来）"
+ok "数据分析运行器"
 
 say "完成"

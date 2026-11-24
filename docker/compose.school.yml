@@ -75,6 +75,8 @@ services:
         condition: service_healthy
     volumes:
       - ${DATA_DIR:-../data}/backend:/data
+      # 「数据分析」运行器的 unix socket（oj-data-analysis 那边建、这边连）
+      - data-analysis-run:/run/data-analysis
     environment: &api-env
       # 库在服务器上，走公网。DB_HOST 默认值就是服务器地址，换机器改 env 文件
       DATABASE_URL: postgres://onlinejudge:${POSTGRES_PASSWORD:?}@${DB_HOST:-150.158.29.156}:${DB_PORT:-5445}/onlinejudge
@@ -87,6 +89,7 @@ services:
       TRIAL_CONCURRENCY: ${TRIAL_CONCURRENCY:-4}
       AI_KEY: ${AI_KEY:-}
       AI_HINT_DIAGNOSE: ${AI_HINT_DIAGNOSE:-}
+      DATA_ANALYSIS_SOCKET: /run/data-analysis/data-analysis.sock
     healthcheck:
       test: ["CMD", "oj2-api", "healthcheck"]
       interval: 30s
@@ -161,3 +164,34 @@ services:
       ENABLE_SEARCH_ENGINE: 'false'
     # 常驻约 130MB；上限是给启动时解析图标集的峰值留的
     mem_limit: 2g
+
+  oj-data-analysis:
+    logging: *logging
+    # 「数据分析」的运行器（docker/data-analysis/）：学生的 pandas / matplotlib 代码在这里跑。
+    # 自建镜像，机房不构建：和别的镜像一样由 school-deploy.sh 从服务器搬（school-export.sh 的 IMAGES 里有它）。
+    # 搬过来不带 RepoDigests，所以同样不写 digest。其余设置同 compose.debian.yml，理由见那边
+    image: oj2-data-analysis-3
+    container_name: oj-data-analysis
+    init: true
+    restart: always
+    # 不联网：api 走 data-analysis-run 卷里的 unix socket 连它，学生代码碰不到库、redis、api
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m
+    volumes:
+      - data-analysis-run:/run/data-analysis
+    environment:
+      # socket 归 api 容器的用户（root），权限 0600，学生进程的 uid 连不上
+      DATA_ANALYSIS_SOCKET_UID: '0'
+      # 机房 28 核：一个班一起点运行也不用排太久。每个请求最多两个进程（对照答案时连老师的一起跑）
+      DATA_ANALYSIS_CONCURRENCY: ${DATA_ANALYSIS_CONCURRENCY:-8}
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID, CHOWN, FOWNER, DAC_OVERRIDE, KILL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 512
+    # 母进程常驻约 120MB，每个学生进程最多再要 512MB 地址空间；并发 8 × 2 个进程留足
+    mem_limit: 4g
+
+volumes:
+  data-analysis-run:
