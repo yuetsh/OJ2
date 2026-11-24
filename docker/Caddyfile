@@ -36,8 +36,8 @@
 		}
 	}
 
-	# 静态资源量大且带永久缓存，不记访问日志
-	@nolog path /assets/* /emoji/*
+	# 静态资源量大且带永久缓存，不记访问日志（图标一页几十个请求，同理）
+	@nolog path /assets/* /emoji/* /iconify/*
 	log_skip @nolog
 
 	handle /api/* {
@@ -60,6 +60,13 @@
 	# 少一处「只在生产才生效」的分支。文件不大、量也不大，多一跳无所谓。
 	handle /public/* {
 		reverse_proxy oj-api:3000
+	}
+
+	# 图标数据（@iconify/vue 按需拉的 /noto.json?icons=... 这类）。前端写的是同源的 /iconify
+	# （apps/web/.env.production），转给本站自己的 oj-iconify：机房学生机只在学校内网、
+	# 出不了外网，连 icon.xuyue.cc 或公共 CDN 图标就全白。handle_path 把 /iconify 前缀剥掉再转。
+	handle_path /iconify/* {
+		reverse_proxy oj-iconify:3000
 	}
 
 	# 构建产物文件名带内容 hash，内容一变文件名就变，可以永久缓存。

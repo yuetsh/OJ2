@@ -135,3 +135,29 @@ services:
     ports:
       - "${WEB_PORT:-81}:8000"
     mem_limit: 256m
+
+  oj-iconify:
+    logging: *logging
+    # 图标数据源，oj-web 的 Caddy 把同源的 /iconify/* 转过来（见 Caddyfile）。学生机只在学校内网、
+    # 出不了外网，前端要是直连 icon.xuyue.cc 或公共 CDN，机房里图标全白，所以本地起一份。
+    #
+    # ⚠️ 镜像不带图标数据，第一次启动要从 npm 下 @iconify/json：学生机出不了外网，但**这台机器
+    #    自己能**（走另一个路由器），只是 npmjs.org 不通、要走国内镜像。下完存在缓存目录里，
+    #    之后重启、断网都不用再下。缓存路径为什么是 /data/iconify-api/cache 见 compose.debian.yml。
+    #
+    # 机房拉不了 Docker Hub：镜像从服务器 docker save | docker load 搬过来，所以这里不写 digest
+    # （load 进来不带 RepoDigests，写了 compose 会去 pull 然后失败）。理由同 compose.debian.yml
+    image: iconify/api:latest
+    container_name: oj-iconify
+    restart: always
+    volumes:
+      - ${DATA_DIR:-../data}/iconify-cache:/data/iconify-api/cache
+    environment:
+      NPM_CONFIG_REGISTRY: https://registry.npmmirror.com
+      # 启动时要整个 JSON.parse 大图标集，node 默认按容器内存定堆上限，512m 时直接 OOM、
+      # 崩溃循环（机房实测重启了 18 次），所以显式给足；加载完回落到一百多 MB
+      NODE_OPTIONS: --max-old-space-size=1536
+      ENABLE_ICON_LISTS: 'false'
+      ENABLE_SEARCH_ENGINE: 'false'
+    # 常驻约 130MB；上限是给启动时解析图标集的峰值留的
+    mem_limit: 2g

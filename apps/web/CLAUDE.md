@@ -192,7 +192,7 @@ Env files: `.env`（本机）、`.env.production`（服务器）、`.env.staging
 |---|---|
 | `PUBLIC_ENV` | 环境角标：`test` → 「测试版」，`dev` → 「开发版」，其余不显示 |
 | `PUBLIC_CODE_URL` | 代码分享服务（提交详情、题目页的「分享」） |
-| `PUBLIC_ICONIFY_URL` | 自建 Iconify 图标源，不设则走公共 CDN |
+| `PUBLIC_ICONIFY_URL` | Iconify 图标源，不设则走公共 CDN。线上写同源路径 `/iconify`（按页面 origin 补全，Caddy 转给本站 `oj-iconify`）—— 机房内网出不了外网，别写成外网地址 |
 
 后端地址**不在这里**：`utils/api.ts` 写死前缀 `/api`，dev 由 `vite.config.ts` 的
 proxy 转给 3000，线上由 Caddy 同源伺服。

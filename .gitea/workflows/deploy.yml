@@ -1,5 +1,5 @@
 # push 到 origin（git.xuyue.cc）的 main 就部署：在开发机上编好产物 → rsync 到服务器 →
-# 服务器上跑 docker/deploy.sh --prebuilt 起栈。
+# 服务器上跑 docker/deploy.sh --prebuilt 起栈 → 成功后机房从服务器搬同一份镜像起栈（school job）。
 #
 # 跑在哪：开发机上的 gitea-runner（host 模式，标签 oj2-deploy），不在服务器上。
 #   - 服务器只有 2 核，编一次要 5 分钟左右、光前端就 160 秒，编的时候判题会排队。
@@ -150,3 +150,56 @@ jobs:
           echo "放行破坏性迁移：${allow:-否}"
           ssh -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=8 "$REMOTE" \
             "cd $REMOTE_DIR && OJ2_ALLOW_DESTRUCTIVE='$allow' docker/deploy.sh --prebuilt"
+
+  # 机房（debian114）：服务器部署成功之后再上。两边共用一个库，机房跑的必须是服务器刚起好的
+  # **同一份镜像**，所以这里不编不构建 —— 机房也构建不了：它只在学校内网，连不上 Docker Hub / npm。
+  # docker/school-deploy.sh 用一把只能导出镜像的钥匙（服务器上绑定 docker/school-export.sh）
+  # 从服务器搬层摘要变了的镜像，再起栈、冒烟。
+  #
+  # 单独一个 job：机房关机、断网时只有这一项红，服务器那边已经部署好了，不受影响。
+  # 修好之后在 Actions 页面重跑这一个 job 就行，或者去机房手动跑 docker/school-deploy.sh。
+  school:
+    needs: deploy
+    runs-on: oj2-deploy
+    # 服务器到机房约 1MB/s，oj2-api 一换就是三四分钟；五个镜像全换约八分钟
+    timeout-minutes: 30
+    env:
+      # 开发机 ~/.ssh/config 里的主机名：经服务器 frp 的 8822 进机房，开发机在不在学校都连得上
+      SCHOOL: fschool
+    steps:
+      - name: 取代码
+        env:
+          SHA: ${{ gitea.sha }}
+          REPO: ${{ gitea.repository }}
+        run: |
+          git init -q .
+          git fetch -q --depth 1 "git@git.xuyue.cc:$REPO.git" "$SHA"
+          git checkout -q --force FETCH_HEAD
+          git clean -ffdxq -e node_modules
+          git log --oneline -1
+
+      # 机房只要 compose 文件和脚本（镜像从服务器搬），产物不传。排除项同服务器那步，
+      # 少了 data 就是删掉 Syncthing 同步过来的测试点，少了 docker/.env* 就是删掉 .env.school。
+      - name: 同步到机房
+        timeout-minutes: 10
+        run: |
+          for attempt in 1 2 3; do
+            rsync -a -c --no-owner --no-group --delete-delay --delay-updates \
+              --compress --compress-choice=zstd \
+              --timeout=60 --stats --human-readable \
+              -e "ssh -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4" \
+              --exclude node_modules \
+              --exclude .git \
+              --exclude data \
+              --exclude 'docker/.env*' \
+              --exclude dist \
+              ./ "$SCHOOL:$REMOTE_DIR/" && exit 0
+            echo "::warning::rsync 第 $attempt 次没传完，10 秒后重试"
+            sleep 10
+          done
+          exit 1
+
+      - name: 起栈
+        run: |
+          ssh -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=8 "$SCHOOL" \
+            "cd $REMOTE_DIR && docker/school-deploy.sh"

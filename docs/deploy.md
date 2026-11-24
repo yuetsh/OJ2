@@ -11,7 +11,7 @@
 | env | `docker/.env` | `docker/.env.school` |
 | 库 | 本栈的 `oj-postgres`（PostgreSQL 18） | **没有，连服务器那台的 5445** |
 | Redis / 判题沙箱 | 各自一套 | 各自一套 |
-| 对外 | NPM 反代 → `WEB_PORT` | http 直连 IP，端口 81 |
+| 对外 | NPM 反代 → `WEB_PORT` | 内网 http 直连 `10.13.114.114:81`；外网经 frp → 服务器 `8881` |
 
 **两个站点共用一个数据库**，所以结构变更对两边同时生效；但判题队列（BullMQ 在本地
 Redis）和 WebSocket 推送（本地 pub/sub）是每站独立的 —— 学生在哪边提交就在哪边判、
@@ -126,7 +126,9 @@ gitea-runner register --no-interactive --config config.yaml --instance https://g
 IOT_SIM 的部署还要 dotnet 10 SDK 和 bubblewrap（见那边的 `deploy/README.md`）。
 旧的 runner 在 Gitea 仓库设置 → Actions → Runners 里删掉。
 
-### 手工部署（机房、或 CI 不可用时）
+### 手工部署（CI 不可用时）
+
+只适用于服务器（`deploy.sh` 写死了 `compose.debian.yml`）。机房见下面「机房：拉不了镜像，从服务器搬」。
 
 ```bash
 cd /root/OJDeploy/OJ2
@@ -166,7 +168,71 @@ matplotlib 代码，和判题机同一个路数：本机 `docker/data-analysis/b
 `deploy.sh` 起栈前会查它在不在，不在就停下并给出这三条命令。**第一次上「数据分析」时必须先 load
 它再 push**，否则 CI 部署会停在这道自检上。它不联网，和 api 之间走 `data-analysis-run` 卷里的 unix socket；
 上线后在服务器上跑一次 `DATA_ANALYSIS_SOCKET=… bun docker/data-analysis/smoke.ts` 量 2 核上的真实耗时。细节见
-`docker/data-analysis/README.md`。机房那套还没部署（见下），compose.school.yml 没加它。
+`docker/data-analysis/README.md`。机房那套没加它（compose.school.yml 里没有），机房站点上「数据分析」用不了。
+
+### 图标走本站的 oj-iconify
+
+前端的 `PUBLIC_ICONIFY_URL` 是同源路径 `/iconify`，`oj-web` 的 Caddy 转给本站的 `oj-iconify`
+（镜像 `iconify/api`）。以前写的是 `https://icon.xuyue.cc`，**机房学生机只在学校内网、出不了外网**
+（2026-11-24 实测：经学校网关 `10.13.114.1` 到公网全不通），图标全白。前端产物只有一份，所以两个站点
+各起一个 `oj-iconify`，别改回外网地址。
+
+**镜像不带图标数据**，三个坑都是 2026-11-24 在机房实测撞上的：
+
+| 坑 | 现象 | compose 里怎么处理的 |
+|---|---|---|
+| 启动时从 npm 下 `@iconify/json`（解开 1.3G） | npmjs.org 在国内不通，一直下不来 | `NPM_CONFIG_REGISTRY` 走 npmmirror |
+| node 按容器内存定堆上限，`JSON.parse` 大图标集时 OOM | 崩溃循环，图标全 404 | `NODE_OPTIONS=--max-old-space-size=1536`、`mem_limit: 2g`（加载完回落到 ~180MB） |
+| 缓存默认在容器里 | 每次重启重下一遍 | `$DATA_DIR/iconify-cache` 挂到 `/data/iconify-api/cache`（不是 `/app/cache`） |
+
+第一次启动下载 + 解析要两三分钟，期间 `/iconify` 是 404，之后重启只要几十秒。
+
+⚠️ **每次启动它都会 `npm view @iconify/json@latest` 查一次新版本，查不到就不加载图标**（有缓存也一样，
+断网实测 404）。机房那台自己能上外网（走 `192.168.1.1` 那个路由器，学生机不走这条），所以现在没事；
+哪天那条线路没了，`oj-iconify` 一重启图标就全白。到时候要改成本地目录导入（`ICONIFY_SOURCE=none`，
+把缓存里 `npm/@iconify/json/*/json` 挂到 `/data/iconify-api/icons`），还没做。
+
+服务器能直接 pull 这个镜像；机房不能，用下一节的办法搬。
+
+### 机房：拉不了镜像，从服务器搬
+
+机房那台（debian114）只在学校内网，**连不上 Docker Hub、npm、GitHub**，`compose.school.yml`
+带的 `build:` 在那边跑不起来（`deploy.sh` 也只认 `compose.debian.yml`）。所以机房**不构建**：服务器先部署好，
+再把**和服务器同一份**镜像搬过去，机房只 `up`。两边共用一个库，版本必须一致，服务器每次上线机房都得跟着换。
+
+**平时不用管，CI 会做**：`.gitea/workflows/deploy.yml` 的 `school` job 排在服务器那个 job 之后，
+rsync 仓库到机房（经 `~/.ssh/config` 的 `fschool`，即服务器 frp 的 8822）再跑 `docker/school-deploy.sh`：
+
+| 步骤 | |
+|---|---|
+| 自检 | `.env.school` 在、`DATA_DIR` 设了且测试点不是空的、连得上服务器 |
+| 搬镜像 | 服务器上 `docker/school-export.sh fingerprint` 给出每个镜像的层摘要，**只搬对不上的** |
+| 起栈 | `compose.school.yml up -d --no-build`，等 oj-api healthy |
+| 冒烟 | 首页、站点配置、后台 401、题目数 > 0、`/iconify` 出图标 |
+
+机房关机或断网时只有 `school` 这一项红，服务器那边不受影响；修好后在 Actions 页面重跑这个 job，
+或者到机房 `cd /root/OJDeploy/OJ2 && docker/school-deploy.sh`（`--check` 只自检、看哪些镜像要换）。
+
+服务器到机房约 1MB/s：只改了前端时只换 `oj2-web`（几十秒）；后端一改 `oj2-api` 就要三四分钟；五个全换约八分钟。
+
+**拉镜像的钥匙**是机房 `/root/.ssh/oj2_school_pull`，在服务器 `/root/.ssh/authorized_keys` 里绑死成
+
+```
+restrict,command="/root/OJDeploy/OJ2/docker/school-export.sh" ssh-ed25519 AAAA... oj2-school-pull@debian114
+```
+
+只能 `fingerprint` 和 `save` 白名单里的镜像，拿不到 shell。`compose.school.yml` 加了新镜像，
+要同时加进 `school-export.sh` 的 `IMAGES`，否则机房拉不到。
+
+一次性的准备（换机器才要重做）：
+
+- `docker/.env.school`：`POSTGRES_PASSWORD` / `AI_KEY` / `AI_HINT_DIAGNOSE` 抄服务器的，`OJ2_JUDGE_TOKEN` 机房自己生成，
+  `DATA_DIR=/root/OJDeploy/data`（测试点、图片、头像由 Syncthing 和服务器双向同步过来）；
+- 生成上面那把钥匙、加进服务器的 `authorized_keys`；
+- 第一次的镜像也可以先跑一遍 `docker/school-deploy.sh` 搬过去。
+
+Caddyfile 打在 `oj2-web` 镜像里，跟着镜像走；compose 文件和脚本在仓库目录里，由 CI 的 rsync 带过去。
+GitHub 那条手动的备用路线只部署服务器，机房要自己去跑 `docker/school-deploy.sh`。
 
 ### 迁移在起栈之前跑
 

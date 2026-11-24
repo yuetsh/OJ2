@@ -144,7 +144,9 @@ Dockerfile 的 `TZ` 和数据库连接的 `TimeZone` 是**刻意不设**的，�
 三套 compose 在 `docker/`：`dev`（本机）、`debian`（服务器）、`school`（机房）。
 
 **机房那套没有 postgres，连的是服务器的库。** 两个站点共用一个数据库，但各有各的 Redis
-和判题沙箱 —— 所以涉及两边的变更要一起做。
+和判题沙箱 —— 所以涉及两边的变更要一起做。push 之后 CI 先部署服务器、再部署机房（`school` job）；
+**机房只在学校内网、出不了外网**，不构建，镜像从服务器搬（`docker/school-deploy.sh`），前端也别
+引用任何外网地址（图标走同源 `/iconify`）。compose.school.yml 加了镜像，`docker/school-export.sh` 的白名单要跟着加。
 
 库是 PostgreSQL 18，本机 dev 用同一个大版本，别单独换。迁移在部署时自动跑，**破坏性迁移
 默认拦截**，要 `OJ2_ALLOW_DESTRUCTIVE=1 docker/deploy.sh` 显式放行。

@@ -81,8 +81,11 @@ router.beforeEach(async (to) => {
 
 app.mount('#app')
 
+// 线上写的是 `/iconify`（同源路径，由 Caddy 转给本站的 oj-iconify）：机房学生机只在学校内网、
+// 出不了外网，写死 icon.xuyue.cc 这类外网地址图标就全白。同一份产物两个站点都用，所以不能写死主机，
+// 按当前页面的 origin 补全成绝对地址 —— Iconify 拼请求时是 `resource + /noto.json?...`，要的是完整 URL
 if (import.meta.env.PUBLIC_ICONIFY_URL) {
   addAPIProvider('', {
-    resources: [import.meta.env.PUBLIC_ICONIFY_URL],
+    resources: [new URL(import.meta.env.PUBLIC_ICONIFY_URL, location.origin).href.replace(/\/$/, '')],
   })
 }

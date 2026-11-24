@@ -207,6 +207,36 @@ services:
       - "0.0.0.0:${WEB_PORT:-8080}:8000"
     mem_limit: 256m
 
+  oj-iconify:
+    logging: *logging
+    # 图标数据源，oj-web 的 Caddy 把同源的 /iconify/* 转过来（见 Caddyfile）。两个站点各起一份，
+    # 前端产物只有一份（机房学生机出不了外网，前端不能直连外网地址）。
+    #
+    # ⚠️ 镜像**不带图标数据**：启动时从 npm 下 @iconify/json（解开 2G 多）到 /data/iconify-api/cache。
+    #    所以缓存目录必须挂出来，否则每次重启都重下一遍，下载期间图标全 404。
+    #    挂的是 /data/iconify-api/cache（程序在 /data/iconify-api），不是网上常见写法里的 /app/cache ——
+    #    icon.xuyue.cc 那个独立容器就挂错了，宿主机上那个目录一直是空的。
+    #
+    # 不写 digest：机房的镜像是 docker save | docker load 搬过去的，load 进来不带 RepoDigests，
+    # 写了 @sha256 compose 就会去 pull、在机房上失败。当前用的是 sha256:417eb2435d52…（2025-11-27 构建，api 3.2.0）。
+    # 和 NPM 后面 icon.xuyue.cc 那个独立的 iconify 容器不是一回事，那个给别的站点用，这里不碰它
+    image: iconify/api:latest
+    container_name: oj-iconify
+    restart: always
+    volumes:
+      - ${DATA_DIR:-../data}/iconify-cache:/data/iconify-api/cache
+    environment:
+      # npmjs.org 在国内连不上（机房实测超时），走国内镜像
+      NPM_CONFIG_REGISTRY: https://registry.npmmirror.com
+      # 启动时要整个 JSON.parse 大图标集，node 默认按容器内存定堆上限，512m 时直接 OOM、
+      # 崩溃循环（机房实测重启了 18 次），所以显式给足；加载完回落到一百多 MB
+      NODE_OPTIONS: --max-old-space-size=1536
+      # 不开图标列表和搜索：前端只按名字取图标，开了只是多占内存
+      ENABLE_ICON_LISTS: 'false'
+      ENABLE_SEARCH_ENGINE: 'false'
+    # 常驻约 130MB；上限是给启动时解析图标集的峰值留的（不预留，平时不占）
+    mem_limit: 2g
+
   oj-data-analysis:
     logging: *logging
     # 「数据分析」的运行器（docker/data-analysis/）：学生的 pandas / matplotlib 代码在这里跑。
