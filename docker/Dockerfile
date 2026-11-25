@@ -149,6 +149,8 @@ RUN sed -i "s|deb.debian.org|${APT_MIRROR}|g" /etc/apt/sources.list.d/debian.sou
 # 版本钉死，别写 latest：排版规则一变，学生交同样的代码就会被排成另一个样子。
 # 升级前拿生产库全部 Python 提交（去重后 6 万多份）用新旧两版各排一遍，逐个文件比：
 # 0.15.12 → 0.17.0 输出一字不差，解析失败的也是同一批。
+# 服务器从 ghcr.io 下载会卡死：升级或清了构建缓存之后，先在开发机上 pull 再 docker save | load 过去，
+# 步骤见 docs/deploy.md「ruff：版本钉死，镜像从 ghcr.io 来，服务器拉不动」。
 COPY --from=ghcr.io/astral-sh/ruff:0.17.0 /ruff /usr/local/bin/ruff
 
 COPY --from=artifacts /artifacts/oj2-api /usr/local/bin/oj2-api

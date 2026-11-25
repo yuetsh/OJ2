@@ -194,6 +194,44 @@ matplotlib 代码，和判题机同一个路数：本机 `docker/data-analysis/b
 
 服务器能直接 pull 这个镜像；机房不能，用下一节的办法搬。
 
+### ruff：版本钉死，镜像从 ghcr.io 来，服务器拉不动
+
+`oj2-api` 里的 `ruff`（学生提交前自动排版 Python，排好的代码会写回编辑器）取自
+`COPY --from=ghcr.io/astral-sh/ruff:<版本>`（`docker/Dockerfile`）。
+
+**版本钉死，别写 `latest`。** 排版规则一变，学生交同样的代码就会被排成另一个样子。
+另一个原因是下面这个坑：写 `latest` 的话，ruff 每出一个版本，服务器部署就得去 ghcr 下载一次。
+
+**服务器从 ghcr.io 下载会卡死**（2026-11-25 实测）。查清单能通，但镜像层要从 GitHub 的 CDN
+（`185.199.x.x`）下载，连接建立后就一直收不到数据，`deploy.sh` 停在 `build --pull`，不报错也不超时。
+平时没事，是因为 BuildKit 的构建缓存里已经有这些层；下面两种情况会撞上：
+
+- 升了 ruff 版本；
+- 清了构建缓存（`docker builder prune -af`，2026-11-25 清 43G 时就是这么撞上的）。
+
+`--pull` 时 BuildKit 会去 registry 核对。只要本机镜像库里已有一份**镜像 ID 和远端一致**的镜像，
+就直接用本地的，不再下载（本地那份如果是旧的、ID 对不上，照样去下载）。所以办法是在开发机上拉好再传过去：
+
+```bash
+# 本机（开发机能上 ghcr）
+docker pull ghcr.io/astral-sh/ruff:0.17.0
+docker save ghcr.io/astral-sh/ruff:0.17.0 | gzip -1 | ssh debian 'gunzip | docker load'
+```
+
+已经卡住的部署：在服务器上停掉 `docker compose ... build --pull`。这时还没到迁移和起栈，线上不受影响。
+然后重跑部署（空提交 push，或者在 Actions 页面重跑）。机房不构建，用不着这一步。
+
+清构建缓存时只清旧的，别全清：`docker builder prune -f --filter until=168h`。
+
+**升级 ruff 的步骤**（0.15.12 → 0.17.0 就是这么做的，见提交 `fad43f5`）：
+
+1. 从生产库导出全部 Python 提交，去重（当时 62522 份）。
+2. 新旧两个版本各排一遍，逐个文件比：输出要一字不差，解析失败的也要是同一批。
+3. 一致再改 `docker/Dockerfile` 里的版本号；有差异先拿给人看，决定升不升。
+4. 按上面的办法把新版镜像传到服务器，再 push 部署。
+
+ruff 一般只在小版本（0.x）里改排版风格，补丁版本（0.17.x）以修 bug 为主，但还是照样比一遍。
+
 ### 机房：拉不了镜像，从服务器搬
 
 机房那台（debian114）只在学校内网，**连不上 Docker Hub、npm、GitHub**，`compose.school.yml`
