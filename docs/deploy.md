@@ -115,6 +115,11 @@ Run workflow），开发机不在、又急着上线时用。它不再 push 就�
 缓存在 `~/.cache/oj2-deploy/bun-v<版本>/`；编完后端还会 `ldd` 一下，多链接了 libc 以外的库就判红。
 升级 bun 时这里不用管，改了 `packageManager` 下一次部署会自己下新版本。
 
+**部署在固定目录 `~/.cache/oj2-deploy/src` 里编，不用 runner 的工作目录。** runner 每次给一个
+随机目录，而 bun 编单二进制会把几个依赖包的绝对路径写进去 —— 目录一换，后端没改也编出不同的
+oj2-api，机房就得把整个 oj2-api 镜像重搬一遍（三四分钟）。固定之后同一份源码编出来一字不差，
+只改前端时机房只换 oj2-web。这个目录可以整个删掉，下次部署会重建（`bun install` 慢一次）。
+
 换一台机器跑 runner：装 `gitea-runner`，在服务器上生成注册令牌，再照上面那份配置注册：
 
 ```bash

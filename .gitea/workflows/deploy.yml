@@ -44,14 +44,28 @@ jobs:
   deploy:
     runs-on: oj2-deploy
     timeout-minutes: 20
+    # **在固定目录里编，不用 runner 给的工作目录。** runner 每跑一次都换一个随机目录
+    # （~/.cache/gitea-runner/work/<随机>/hostexecutor），而 bun 编单二进制时会把几个依赖包
+    # 的绝对路径写进去（sql.js、jieba、ioredis、msgpackr-extract 的 node_modules 路径）——
+    # 目录一换，后端一行没改，oj2-api 也编出一个不同的二进制，服务器换一次 136MB 的层，
+    # 机房再从服务器整个搬一遍 oj2-api（1MB/s，三四分钟）。固定目录之后，同一份源码
+    # 编出来一字不差，只改前端时 oj2-api 镜像不变、机房不用搬。
+    # 顺带 node_modules 能留到下次，bun install 只补差的。
+    #
+    # 目录由第一步定下、经 $GITHUB_ENV 交给后面（job 级 env 里展开不了 $HOME），
+    # 下面每一步都先 cd 过去。部署设了不并发（concurrency + runner capacity 1），
+    # 两次部署不会同时用这个目录。
     steps:
-      # 工作目录可能是上一次留下的，所以 fetch 之后强制切过去再清掉没跟踪的文件
+      # 目录是上一次留下的，所以 fetch 之后强制切过去再清掉没跟踪的文件
       # （node_modules 留着，bun install 会对齐它）。
       - name: 取代码
         env:
           SHA: ${{ gitea.sha }}
           REPO: ${{ gitea.repository }}
         run: |
+          SRC="$HOME/.cache/oj2-deploy/src"
+          echo "SRC=$SRC" >> "$GITHUB_ENV"
+          mkdir -p "$SRC" && cd "$SRC"
           git init -q .
           git fetch -q --depth 1 "git@git.xuyue.cc:$REPO.git" "$SHA"
           git checkout -q --force FETCH_HEAD
@@ -70,6 +84,7 @@ jobs:
       # 后面的 bun install / bunx 都走它。
       - name: 装 bun
         run: |
+          cd "$SRC"
           ver=$(sed -nE 's/.*"packageManager": *"bun@([^"]+)".*/\1/p' package.json)
           [ -n "$ver" ] || { echo "::error::package.json 里读不到 packageManager 的 bun 版本"; exit 1; }
           dir="$HOME/.cache/oj2-deploy/bun-v$ver"
@@ -89,7 +104,7 @@ jobs:
           echo "用 $dir/bun（$ver）"
 
       - name: 装依赖
-        run: bun install --frozen-lockfile
+        run: cd "$SRC" && bun install --frozen-lockfile
 
       # 输出到 dist/oj2-api，正是 Dockerfile 里 artifacts-prebuilt 阶段要的位置。
       # 编完先看它链接了什么：官方 bun 编出来的只依赖 libc 那几个，多出任何一个库
@@ -97,6 +112,7 @@ jobs:
       # 别等服务器上构建完镜像、迁移时才炸 —— 那时 oj2-api:latest 已经被换成坏镜像了。
       - name: 编后端
         run: |
+          cd "$SRC"
           bun run --filter '@oj2/api' build
           ldd dist/oj2-api
           extra=$(ldd dist/oj2-api | awk '{print $1}' | grep -vE '^(linux-vdso\.so\.1|libc\.so\.6|libpthread\.so\.0|libdl\.so\.2|libm\.so\.6|/lib64/ld-linux-x86-64\.so\.2)$' || true)
@@ -104,13 +120,13 @@ jobs:
 
       # 默认 production 模式，读 apps/web/.env.production（在版本库里）。
       - name: 编前端
-        run: cd apps/web && bun run build
+        run: cd "$SRC/apps/web" && bun run build
 
       # 格式、lint、前后端类型检查、路由遮蔽、AST 节点，有一项不过就不部署。
       # 必须排在「编前端」之后：前端类型检查要 unplugin 生成的 auto-imports.d.ts /
       # components.d.ts，它们不进版本库，vite build 时才生成。
       - name: 检查
-        run: bunx vp run verify
+        run: cd "$SRC" && bunx vp run verify
 
       # 排除项和 --no-owner --no-group 的理由见 .github/workflows/deploy.yml 同名一步，
       # 一条都不能少（少了 data 就是删库，少了 docker/.env* 下一步自检直接 die）。
@@ -121,6 +137,7 @@ jobs:
       - name: 同步到服务器
         timeout-minutes: 10
         run: |
+          cd "$SRC"
           for attempt in 1 2 3; do
             rsync -a -c --no-owner --no-group --delete-delay --delay-updates \
               --compress --compress-choice=zstd \
