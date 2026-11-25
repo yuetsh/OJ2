@@ -5,6 +5,7 @@ import { NSwitch, useThemeVars } from 'naive-ui'
 import { RouterLink } from 'vue-router'
 import { useBreakpoints } from 'shared/composables/breakpoints'
 import { useDarkTransition } from 'shared/composables/darkTransition'
+import { useInstallApp } from 'shared/composables/installApp'
 import { useAuthModalStore } from 'shared/store/authModal'
 import { useCollabStore } from 'shared/store/collab'
 import { useConfigStore } from '../store/config'
@@ -22,6 +23,26 @@ const router = useRouter()
 const { isMobile, isDesktop } = useBreakpoints()
 const { isDark, toggleDark } = useDarkTransition()
 const theme = useThemeVars()
+const dialog = useDialog()
+const { way: installWay, install } = useInstallApp()
+
+/**
+ * 「装到桌面」：能直接弹系统安装框的就弹；iPhone 和微信 / QQ 里弹不了，告诉一句怎么装。
+ * 浏览器判断不出能不能装的（国产手机自带浏览器），这一项就不出现，见 installApp.ts。
+ */
+function handleInstall() {
+  if (installWay.value === 'prompt') {
+    install()
+    return
+  }
+  dialog.info({
+    title: '装到桌面',
+    showIcon: false,
+    content:
+      installWay.value === 'ios' ? '点浏览器的分享按钮，再选「添加到主屏幕」。' : '微信、QQ 里装不了。点右上角的 ⋯，选「在浏览器打开」，再从浏览器里装。',
+    positiveText: '知道了',
+  })
+}
 
 /**
  * 1280 以下（老师的笔记本）收一收：题号框变窄、「课堂任务」只留图标。
@@ -123,9 +144,20 @@ const labActive = computed(() => labLinks.some((link) => link.key === active.val
 const mobileMenus = computed<DropdownOption[]>(() => [
   ...navLinks.value.map((link) => ({ label: link.label, key: link.key })),
   { type: 'group', label: '实验室', key: 'lab-group', children: labMenu },
+  // 登录了的在个人菜单里装；没登录的手机上就只有这个菜单
+  ...(installWay.value && !userStore.isAuthed
+    ? [
+        { type: 'divider', key: 'install-divider' },
+        { label: '装到桌面', key: 'install' },
+      ]
+    : []),
 ])
 
 function handleNavSelect(key: string) {
+  if (key === 'install') {
+    handleInstall()
+    return
+  }
   const link = [...navLinks.value, ...labLinks].find((item) => item.key === key)
   if (link) router.push(link.to)
 }
@@ -207,6 +239,13 @@ const options = computed<Array<DropdownOption | DropdownDividerOption>>(() => {
       props: { onClick: () => router.push('/ai-analysis') },
     },
     { type: 'divider', key: 'theme-divider' },
+    {
+      label: '装到桌面',
+      key: 'install',
+      show: installWay.value !== null,
+      icon: renderIcon('ph:device-mobile'),
+      props: { onClick: handleInstall },
+    },
     { type: 'render', key: 'theme', render: renderThemeRow },
     { type: 'divider', key: 'logout-divider' },
     {

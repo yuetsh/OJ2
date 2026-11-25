@@ -6,6 +6,8 @@ import { STORAGE_KEY } from 'utils/constants'
 import storage from 'utils/storage'
 
 import App from './App.vue'
+// 只为挂上 beforeinstallprompt 的监听：那个事件发得早，等顶栏挂上再听会错过
+import 'shared/composables/installApp'
 import { admins, ojs } from './routes'
 
 /**
