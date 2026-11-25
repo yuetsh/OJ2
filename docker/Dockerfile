@@ -181,7 +181,7 @@ EXPOSE 3000
 CMD ["oj2-api", "serve"]
 
 # ---------------------------------------------------------------- 前端 + 反代
-FROM caddy:2-alpine AS web
+FROM caddy:alpine AS web
 COPY --from=artifacts /artifacts/web /srv
 COPY docker/Caddyfile /etc/caddy/Caddyfile
 EXPOSE 8000
