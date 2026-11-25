@@ -16,6 +16,10 @@ const isDark = useDark()
 watchEffect(() => {
   document.documentElement.style.setProperty('--oj-link', (isDark.value ? darkTheme : lightTheme).common.primaryColor)
 })
+// 装到桌面（PWA）后窗口顶栏和手机状态栏的颜色，跟着站内的亮/暗切换走
+watchEffect(() => {
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', (isDark.value ? darkTheme : lightTheme).common.bodyColor)
+})
 const configStore = useConfigStore()
 const userStore = useUserStore()
 const collabStore = useCollabStore()

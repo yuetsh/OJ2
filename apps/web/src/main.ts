@@ -89,3 +89,11 @@ if (import.meta.env.PUBLIC_ICONIFY_URL) {
     resources: [new URL(import.meta.env.PUBLIC_ICONIFY_URL, location.origin).href.replace(/\/$/, '')],
   })
 }
+
+// PWA：让手机能「添加到主屏幕」、断网时给一张中文提示页。sw.js 不缓存构建产物，见那个文件的注释。
+// 只在 https 下有 serviceWorker（机房内网是 http，这里直接跳过）；dev 下不注册，免得和 Vite 热更新打架。
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {})
+  })
+}

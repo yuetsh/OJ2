@@ -18,6 +18,11 @@ Vite（Rolldown 内核）、Naive UI、Pinia、Vue Router。
   `DEBUG=vite:legacy bun run build` 才会打印探测到的全集（写死清单时它只回显清单）。
 - **View Transitions 要 111，105 没有**，`darkTransition.ts` 的降级分支是真在用的。
 
+- **PWA 只做「能装到主屏幕」+ 断网提示页**：`public/manifest.json`、`public/pwa/` 的图标、
+  `public/sw.js`。**sw.js 刻意不缓存构建产物和接口**，只在页面导航断网时回 `offline.html` ——
+  缓存了 index.html，push 部署后学生就拿不到新版。`offline.html` 必须自包含（断网时 SW 不接图片请求）。
+  机房内网是 http，没有 serviceWorker，那边整个不生效。
+
 ## Commands
 
 前端一般不单独起，`OJ2/` 根目录 `bun run dev` 会把 api + worker + web 一起拉起来。
