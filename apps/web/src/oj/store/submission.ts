@@ -46,12 +46,28 @@ export const useSubmissionStore = defineStore('submission', () => {
     resultSeq.value++
   }
 
-  /** 用题目里的例子试跑（本站判题机），不算提交 */
+  /**
+   * 用题目里的例子试跑（本站判题机），不算提交。
+   *
+   * 跑之前先整理一遍格式，和提交前那一遍是同一个：不少学生是先运行例子、对了再交，
+   * 原来交完代码才突然变样；现在运行例子时就整理好，交的时候已经没什么可改的了。
+   * 先整理再跑（而不是跑完再整理），报错里的行号才和编辑器里的对得上。
+   * 有语法错误就不整理、原样跑，错误由试跑照常报出来。
+   */
   function runSamples() {
     const problem = problemStore.problem
     if (!problem?.samples.length) return
     revealResult('samples')
-    trial.runSamples({ ...codeStore.code }, { problemId: problem.id, contestId: problem.contestId }, problem.samples)
+    const clicked = { ...codeStore.code }
+    trial.runSamples(
+      async () => {
+        await tidyCode(problem.id)
+        // 整理那一会儿换了语言（比如切成了流程图）：还跑点的时候那一份
+        return codeStore.code.language === clicked.language ? { ...codeStore.code } : clicked
+      },
+      { problemId: problem.id, contestId: problem.contestId },
+      problem.samples,
+    )
   }
 
   /** 用「自己输入」框里的数据跑一次 */
@@ -88,10 +104,55 @@ export const useSubmissionStore = defineStore('submission', () => {
   const syntaxErrorInfo = ref('')
 
   /**
-   * 这次提交之前自动排版改了代码。排版会直接改掉编辑器里的代码（缩进、空格、换行），
-   * 学生交完发现代码「变了样」却不知道为什么 —— 结果页签里提一句
+   * 整理编辑器里的代码（Python 用 ruff，C/C++ 用 clang-format，SQL 用 sqlparse），
+   * 有变化就写回编辑器。提交前、运行例子前各走一遍，都是静默的，不提示学生。
+   *
+   * Python 在整理之前先由服务端的 CPython 查一遍语法，有错返回报错原文；
+   * C / C++ 编不过就原样返回（格式化会把错的几行并成一行）。
+   * 整理工具出问题（server-error / 网络异常）静默当没整理。
    */
-  const formattedBeforeSubmit = ref(false)
+  type TidyOutcome = 'done' | 'stale' | { syntaxError: string }
+  /** 正在进行的那一次整理 */
+  let tidying: Promise<TidyOutcome> | null = null
+  /**
+   * 上一次整理完的样子。编辑器里还是这份就不用再整理：运行例子时整理过、之后没再改，
+   * 提交时直接交，不再等一次整理的请求。只记整理成功的（工具出错那次不算整理过）
+   */
+  let lastTidied: { problemId: number; language: string; code: string } | null = null
+  async function tidyCode(problemId: number): Promise<TidyOutcome> {
+    // 另一边正在整理（运行例子还没整理完就点了提交）：等它整理完，再按整理后的代码来。
+    // 不等的话这边交的是原样，交完那边才把编辑器改掉
+    while (tidying) await tidying
+    const run = requestTidy(problemId)
+    tidying = run
+    try {
+      return await run
+    } finally {
+      // 只清自己那一次：等着的那边可能已经接着开了下一次
+      if (tidying === run) tidying = null
+    }
+  }
+  async function requestTidy(problemId: number): Promise<TidyOutcome> {
+    const { language, value: original } = codeStore.code
+    const formatLang = LANGUAGE_FORMAT_VALUE[language]
+    if (!isFormatLanguage(formatLang)) return 'done'
+    if (lastTidied && lastTidied.problemId === problemId && lastTidied.language === language && lastTidied.code === original) return 'done'
+    const stale = () => problemStore.problem?.id !== problemId
+    try {
+      const res = await formatCode({ code: original, language: formatLang, problemId })
+      if (stale()) return 'stale'
+      // 等回包的这一会儿学生又改了代码：不拿旧代码整理出来的结果盖掉
+      if (codeStore.code.value !== original || codeStore.code.language !== language) return 'done'
+      lastTidied = { problemId, language, code: res.code }
+      if (res.code !== original) codeStore.setCode(res.code)
+      return 'done'
+    } catch (e) {
+      if (stale()) return 'stale'
+      // 仅 Python 会出现：message 是 CPython 的报错原文
+      if (errorCode(e) === 'syntax-error') return { syntaxError: errorMessage(e) }
+      return 'done'
+    }
+  }
 
   const { start: startCooldown, isPending: isCooldown } = useTimeout(5000, {
     controls: true,
@@ -110,37 +171,16 @@ export const useSubmissionStore = defineStore('submission', () => {
     // 或者开始跟 A 的那条提交，A 判对了却把 B 标成已解决、弹 B 的点评
     const stale = () => problemStore.problem?.id !== problem.id
     syntaxErrorInfo.value = ''
-    formattedBeforeSubmit.value = false
 
-    // 0. 提交前自动格式化（Python 用 ruff，C/C++ 用 clang-format，SQL 用 sqlparse）。
-    //    Python 在格式化之前先由服务端的 CPython 查一遍语法，有错就不提交；
-    //    C / C++ 先在判题机上编一遍，编不过就原样交（格式化会把错的几行并成一行）
-    const formatLang = LANGUAGE_FORMAT_VALUE[codeStore.code.language]
-    if (isFormatLanguage(formatLang)) {
-      isFormatting.value = true
-      try {
-        const res = await formatCode({
-          code: codeStore.code.value,
-          language: formatLang,
-          problemId: problem.id,
-        })
-        if (stale()) return
-        if (res.code !== codeStore.code.value) {
-          codeStore.setCode(res.code)
-          formattedBeforeSubmit.value = true
-        }
-      } catch (e) {
-        if (stale()) return
-        if (errorCode(e) === 'syntax-error') {
-          // 仅 Python 会出现：message 是 CPython 的报错原文，交给 CompileErrorExplain 翻译
-          syntaxErrorInfo.value = errorMessage(e)
-          revealResult()
-          return
-        }
-        // server-error / 网络异常：格式化工具问题，静默降级，提交原代码
-      } finally {
-        isFormatting.value = false
-      }
+    // 0. 提交前自动整理格式（见 tidyCode）。Python 有语法错误就不提交
+    isFormatting.value = true
+    const tidied = await tidyCode(problem.id).finally(() => (isFormatting.value = false))
+    if (tidied === 'stale') return
+    if (typeof tidied === 'object') {
+      // CPython 的报错原文，交给 CompileErrorExplain 翻译
+      syntaxErrorInfo.value = tidied.syntaxError
+      revealResult()
+      return
     }
 
     // 1. 构建提交数据
@@ -186,7 +226,6 @@ export const useSubmissionStore = defineStore('submission', () => {
    */
   function reset() {
     syntaxErrorInfo.value = ''
-    formattedBeforeSubmit.value = false
     resultSegment.value = 'submit'
     monitor.reset()
     hint.clearHint()
@@ -221,7 +260,6 @@ export const useSubmissionStore = defineStore('submission', () => {
     isFormatting,
     isSubmittingRequest,
     syntaxErrorInfo,
-    formattedBeforeSubmit,
     isCooldown,
     submit,
     reset,

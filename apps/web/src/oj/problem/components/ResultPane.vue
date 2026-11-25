@@ -27,7 +27,7 @@ const FlowchartResult = defineAsyncComponent(() => import('./FlowchartResult.vue
 const PeerLatest = defineAsyncComponent(() => import('./PeerLatest.vue'))
 
 const submissionStore = useSubmissionStore()
-const { submission, syntaxErrorInfo, resultSegment, formattedBeforeSubmit } = storeToRefs(submissionStore)
+const { submission, syntaxErrorInfo, resultSegment } = storeToRefs(submissionStore)
 const { problem } = storeToRefs(useProblemStore())
 const codeStore = useCodeStore()
 
@@ -98,10 +98,7 @@ function pick(segment: Segment) {
         <ResultHeader kind="warning" title="代码有语法错误，还没有交上去" />
         <CompileErrorExplain :err-info="syntaxErrorInfo" />
       </template>
-      <template v-else-if="submission">
-        <p v-if="formattedBeforeSubmit" class="formatted">提交之前自动整理了代码格式（缩进、空格），编辑器里的代码也跟着变了，按 Ctrl+Z 能撤回</p>
-        <SubmissionResult :submission="submission" />
-      </template>
+      <SubmissionResult v-else-if="submission" :submission="submission" />
       <PeerLatest v-else-if="teacherCollab" />
       <n-empty v-else class="empty" description="还没有提交过。写完代码按「提交」，结果会出现在这里" />
     </div>
@@ -159,12 +156,6 @@ function pick(segment: Segment) {
   color: v-bind('theme.textColor1');
   font-weight: 600;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
-}
-
-.formatted {
-  margin: 0 0 10px;
-  font-size: 13px;
-  opacity: 0.7;
 }
 
 .empty {

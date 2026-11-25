@@ -121,9 +121,15 @@ export function useTrialRun() {
   let samplesGeneration = 0
   let customGeneration = 0
 
-  async function runSamples(code: Code, target: TrialTarget, samples: { input: string; output: string }[]) {
+  /**
+   * `prepare` 在开跑前拿要跑的代码：运行例子之前先整理一遍格式（见 store/submission.ts），
+   * 整理那一会儿也算在「正在试跑」里转圈
+   */
+  async function runSamples(prepare: () => Promise<Code>, target: TrialTarget, samples: { input: string; output: string }[]) {
     const mine = ++samplesGeneration
     samplesRunning.value = true
+    const code = await prepare()
+    if (mine !== samplesGeneration) return
     const runs = await runCases(code, target, samples)
     if (mine !== samplesGeneration) return
     sampleRuns.value = samples.map((sample, index) => ({
