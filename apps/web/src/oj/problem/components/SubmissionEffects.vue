@@ -2,6 +2,7 @@
 import { loadIcons } from '@iconify/vue'
 import { storeToRefs } from 'pinia'
 import type { RouteLocationNormalized } from 'vue-router'
+import type { ReactionState } from 'utils/types'
 import { getReaction } from 'oj/api'
 import { useProblemStore } from 'oj/store/problem'
 import { useSubmissionStore } from 'oj/store/submission'
@@ -21,12 +22,17 @@ import { caseRevealDuration } from '../utils/caseReveal'
  * 状态本身在 submission store，这里只是看着它做事。
  */
 
-const ProblemReaction = defineAsyncComponent(() => import('./ProblemReaction.vue'))
+const loadProblemReaction = () => import('./ProblemReaction.vue')
+const ProblemReaction = defineAsyncComponent(loadProblemReaction)
 
-// 点评轮盘的七个彩色表情是 iconify 现取的（本地不缓存）。进题目页闲下来先取好，弹窗出来时
-// 不用等网络（表情本身在 ProblemReaction 里晚两帧淡入，位置事先占好）
+// 点评轮盘的代码块和七个彩色表情（iconify 现取、本地不缓存）进题目页闲下来先取好，弹窗出来时
+// 不用等网络：不预取代码块的话，弹框先空着出来、下载完轮盘才冒出来（表情本身在 ProblemReaction
+// 里晚两帧淡入，位置事先占好）
 onMounted(() => {
-  const warm = () => loadIcons(REACTIONS.map((item) => item.icon))
+  const warm = () => {
+    void loadProblemReaction()
+    loadIcons(REACTIONS.map((item) => item.icon))
+  }
   // iPad 上的 Safari 没有 requestIdleCallback
   if ('requestIdleCallback' in window) requestIdleCallback(warm, { timeout: 5000 })
   else setTimeout(warm, 2000)
@@ -46,7 +52,7 @@ const { celebrate } = useFireworks()
 // 只对已经能评价、且还没评过的人弹：后端要求先有 AC 才收评价，这里刚 AC 完正好；
 // mine 非 null 说明早就评过了，别再打扰。
 //
-// 点评是强制的，但弹窗要等烟花放一会儿才出来（1.5 秒，加上查一次「评过没有」），而换题会把
+// 点评是强制的，但弹窗要等烟花放一会儿才出来（2 秒，加上查一次「评过没有」），而换题会把
 // 定时器取消（见下面换题的 watch）—— 「下一题」在通过的那一刻就出现了，学生手快点
 // 下去，点评就跳过了。所以这段时间里欠着一次点评（reviewOwed），离开这道题的导航
 // 先拦下来：立刻弹点评，选完再去原来要去的地方。
@@ -54,6 +60,8 @@ const commentPanel = ref(false)
 /** 选完了、弹窗正停着给他看大家怎么选的 */
 const reviewed = ref(false)
 const reviewOwed = ref(false)
+/** openReview 刚查过的那一份，交给轮盘直接用，不再查一遍（再查的话轮盘先淡着显示「正在读取」） */
+const reviewSnapshot = shallowRef<ReactionState | null>(null)
 let reviewChecking = false
 let navigationAfterReview: string | null = null
 // navigationAfterReview 是普通变量（守卫里改，不需要触发渲染），弹窗按钮的文案（「继续」）
@@ -66,6 +74,7 @@ async function openReview() {
   try {
     const res = await getReaction(problem.value!.id)
     if (res.mine === null) {
+      reviewSnapshot.value = res
       reviewed.value = false
       commentPanel.value = true
       return
@@ -140,10 +149,10 @@ function continueAfterReview() {
 }
 
 /**
- * 烟花开始后固定 1.5 秒弹点评，不等它放完 —— 十种烟花长短不一，等放完的话慢的那几种
+ * 烟花开始后固定 2 秒弹点评，不等它放完 —— 十种烟花长短不一，等放完的话慢的那几种
  * 要干等三四秒。没放完的半场盖在弹窗上面接着放（useFireworks 的 Z_INDEX）。
  */
-const { start: showCommentPanelDelayed, stop: cancelCommentPanel } = useTimeoutFn(openReview, 1500, { immediate: false })
+const { start: showCommentPanelDelayed, stop: cancelCommentPanel } = useTimeoutFn(openReview, 2000, { immediate: false })
 
 /**
  * 只拦「离开这道题」：换 query（左栏切页签会改 `?tab=`）不算。弹窗已经开着的时候
@@ -283,7 +292,7 @@ watch(
     :auto-focus="false"
     style="width: min(600px, calc(100vw - 32px))"
   >
-    <ProblemReaction guard @submitted="onReviewed">
+    <ProblemReaction guard :initial="reviewSnapshot" @submitted="onReviewed">
       <template #after>
         <!-- 在轮盘正下方居中，和轮盘一条中线；停着的那几秒底边一条线缩完就自己关 -->
         <n-button

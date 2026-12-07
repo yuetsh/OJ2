@@ -6,7 +6,7 @@ import { getReaction, setReaction } from 'oj/api'
 import { useProblemStore } from 'oj/store/problem'
 import { useUserStore } from 'shared/store/user'
 import { REACTIONS } from 'utils/constants'
-import type { ReactionCounts, ReactionKey } from 'utils/types'
+import type { ReactionCounts, ReactionKey, ReactionState } from 'utils/types'
 
 /**
  * 题目点评轮盘：七个选项，每人每题只能评一次，做对了才能评。
@@ -23,7 +23,11 @@ import type { ReactionCounts, ReactionKey } from 'utils/types'
  * 原来的位置（很可能正好压在某一块上），所以前 600ms 点不了，也不响应 Enter / 空格；
  * 扇区不进 Tab 顺序，不会被预选。抽屉里的是学生自己点开的，不设防、键盘能用。
  */
-const props = defineProps<{ guard?: boolean }>()
+const props = defineProps<{
+  guard?: boolean
+  /** 弹窗打开前已经查过的点评（mine、counts），有就直接用，不用先显示「正在读取」再查一遍 */
+  initial?: ReactionState | null
+}>()
 const emit = defineEmits<{ submitted: [] }>()
 
 const GUARD_MS = 600
@@ -41,6 +45,7 @@ const submitFailed = ref(false)
 const ready = ref(!props.guard)
 const activeIndex = ref<number | null>(null)
 let loadSequence = 0
+let initialUsed = false
 
 /**
  * 表情晚两帧再画、淡入：彩色表情（fluent-emoji）渐变多，画起来比整个轮盘还费事。和弹框挤在同一帧，
@@ -240,6 +245,16 @@ watch(
     if (!isAuthed || problemId === undefined) {
       loadSequence += 1
       loading.value = false
+      return
+    }
+    // 只在挂载那一次用：之后换题、重新登录都得自己查
+    const initial = props.initial
+    if (initial && !initialUsed) {
+      initialUsed = true
+      loadSequence += 1
+      loading.value = false
+      mine.value = initial.mine
+      counts.value = initial.counts
       return
     }
     load(problemId)
