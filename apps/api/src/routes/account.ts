@@ -567,8 +567,11 @@ route('GET /problems/:displayId/rank', requireAuth, async (c, ok) => {
     .where(and(classWhere, eq(schema.submission.userId, user.id)))
   let rank = -1
   if (first?.value) {
+    // 数的是「人」不是「提交」：同学在我之前 AC 了两次只能算一个人，否则名次会比
+    // classAcCount 还大（「第 3 个做对的，一共 2 人做对」）。在我首次 AC 之前有过
+    // 任意一条 AC 的人，首次 AC 必然也在我之前，所以直接 countDistinct 即可。
     const [rankRow] = await db
-      .select({ value: count() })
+      .select({ value: countDistinct(schema.submission.userId) })
       .from(schema.submission)
       .where(and(classWhere, lte(schema.submission.createTime, first.value)))
     rank = rankRow?.value ?? -1
