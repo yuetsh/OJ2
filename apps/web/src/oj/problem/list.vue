@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
-import type { ProblemProgress, ProblemTypeFilter, Tag } from '@oj2/contract'
+import { displayName, type ProblemProgress, type ProblemTypeFilter, type Tag } from '@oj2/contract'
 import { useRouteQuery } from '@vueuse/router'
 import { useThemeVars } from 'naive-ui'
 import { getProblemProgress, getRandomProblem } from 'oj/api'
@@ -193,7 +193,7 @@ async function loadAuthors(show: boolean) {
   if (!show || authorOptions.value.length) return
   const res = await getAuthors(false)
   authorOptions.value = res.map((a) => ({
-    label: `${a.username}（${a.problemCount}）`,
+    label: `${displayName(a.username)}（${a.problemCount}）`,
     value: a.username,
   }))
 }
@@ -326,7 +326,7 @@ const emptyConditions = computed(() => {
   }
   if (query.author)
     list.push({
-      label: `${query.author} 出的`,
+      label: `${displayName(query.author)} 出的`,
       action: '看所有出题者',
       clear: () => (query.author = ''),
     })
@@ -387,7 +387,7 @@ watch(
   () => nextTick(() => chipsRef.value?.querySelector('.m-chip.on')?.scrollIntoView({ block: 'nearest', inline: 'center' })),
 )
 
-const gridColumns = computed(() => (showStatus.value ? '40px 72px minmax(0, 1fr) 260px 72px 136px' : '72px minmax(0, 1fr) 260px 72px 136px'))
+const gridColumns = computed(() => (showStatus.value ? '40px 72px minmax(0, 1fr) 240px 72px 88px 136px' : '72px minmax(0, 1fr) 240px 72px 88px 136px'))
 </script>
 
 <template>
@@ -490,6 +490,7 @@ const gridColumns = computed(() => (showStatus.value ? '40px 72px minmax(0, 1fr)
             <div>题目</div>
             <div>知识点</div>
             <div>难度</div>
+            <div>出题人</div>
             <div>做对 / 做过</div>
           </div>
           <div class="rows">
@@ -508,6 +509,7 @@ const gridColumns = computed(() => (showStatus.value ? '40px 72px minmax(0, 1fr)
                   {{ row.difficulty }}
                 </span>
               </div>
+              <div class="author" :title="displayName(row.author)">{{ displayName(row.author) }}</div>
               <div class="people">
                 <b>{{ row.solvedUsers }}</b> / {{ row.triedUsers }} 人
               </div>
@@ -627,6 +629,7 @@ const gridColumns = computed(() => (showStatus.value ? '40px 72px minmax(0, 1fr)
                 {{ row.difficulty }}
               </span>
               <ProblemTypeTag v-for="kind in problemTypes(row)" :key="kind" :kind="kind" />
+              <span class="author">{{ displayName(row.author) }} 出题</span>
               <span class="people">{{ row.solvedUsers }} / {{ row.triedUsers }} 人做对</span>
             </span>
           </span>
@@ -1058,6 +1061,14 @@ const gridColumns = computed(() => (showStatus.value ? '40px 72px minmax(0, 1fr)
   align-items: center;
 }
 
+.author {
+  font-size: var(--oj-fs-sec);
+  color: v-bind('theme.textColor3');
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .people {
   font-size: var(--oj-fs-sec);
   color: v-bind('theme.textColor3');
@@ -1300,6 +1311,10 @@ const gridColumns = computed(() => (showStatus.value ? '40px 72px minmax(0, 1fr)
 }
 
 .m-meta .people {
+  font-size: 12px;
+}
+
+.m-meta .author {
   font-size: 12px;
 }
 </style>
