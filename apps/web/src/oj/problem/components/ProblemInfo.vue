@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
+import { displayName } from '@oj2/contract'
 import { useThemeVars } from 'naive-ui'
 import { storeToRefs } from 'pinia'
 import { getProblemStats } from 'oj/api'
@@ -162,7 +163,7 @@ function segmentWidth(value: number, total: number) {
         {{ tag }}
       </n-tag>
       <span class="spacer"></span>
-      <n-text depth="3" class="meta-author">{{ problem.createdBy.username }} 出题</n-text>
+      <n-text depth="3" class="meta-author">{{ displayName(problem.createdBy.username) }} 出题</n-text>
     </div>
 
     <n-text v-if="failed" type="error">统计没拉下来，关掉再打开试试</n-text>

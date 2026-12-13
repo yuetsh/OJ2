@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
-import { isSqlProblem } from '@oj2/contract'
+import { displayName, isSqlProblem } from '@oj2/contract'
 import { useThemeVars } from 'naive-ui'
 import { storeToRefs } from 'pinia'
 import { useProblemStore } from 'oj/store/problem'
@@ -85,6 +85,8 @@ const astRequirements = computed(() => Object.entries(problem.value?.astRequirem
       <span class="pid">{{ problem._id }}</span>
       <h1 class="problem-title">{{ problem.title }}</h1>
       <div class="meta">
+        <!-- 出题人：原来只在「统计」页签角落里有一行，做题时看不到（学生出题人很在意这个） -->
+        <span class="author">{{ displayName(problem.createdBy.username) }} 出题</span>
         <n-tag v-if="problem.difficulty" size="small" :bordered="false" :type="getTagColor(problem.difficulty)">
           {{ DIFFICULTY[problem.difficulty] }}
         </n-tag>
@@ -198,6 +200,13 @@ const astRequirements = computed(() => Object.entries(problem.value?.astRequirem
   align-items: center;
   gap: 6px;
   align-self: center;
+}
+
+.author {
+  margin-right: 4px;
+  font-size: 13px;
+  color: v-bind('theme.textColor3');
+  white-space: nowrap;
 }
 
 /* 「已解决」实心绿：做完了要一眼看得出 */
