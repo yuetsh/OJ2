@@ -17,6 +17,7 @@ import Beian from 'shared/components/Beian.vue'
 import { useHomeShowsPersonal } from 'shared/composables/homeView'
 import { useBreakpoints } from 'shared/composables/breakpoints'
 import { usePagination } from 'shared/composables/pagination'
+import { scrollParent, useScrollRestore } from 'shared/composables/scrollRestore'
 import { useAuthModalStore } from 'shared/store/authModal'
 import AdminLink from 'shared/components/AdminLink.vue'
 import { useUserStore } from 'shared/store/user'
@@ -128,7 +129,8 @@ async function listProblems() {
   loaded.value = true
   // 左栏「全部题目」的题数：没筛的时候这一页的 total 就是；带着筛选进来的才单独数一次
   if (!query.tag && !hasExtraFilter.value && !undoneOn.value) allCount.value = res.total
-  else if (!allCount.value) allCount.value = (await getProblemList(0, 1, {})).total
+  // 不等它：首屏要等列表回来才滚回原处（scrollRestore），这个数只是左栏一个数字，不占高度
+  else if (!allCount.value) getProblemList(0, 1, {}).then((r) => (allCount.value = r.total))
 }
 
 async function loadSide() {
@@ -153,9 +155,15 @@ watch(
   },
 )
 
-onMounted(() => {
-  listProblems()
-  loadSide()
+// 点进一道题再按返回，回到原来滚到的那一行：电脑上滚的是列表框 .rows，手机上是整页
+const pageRef = useTemplateRef<HTMLElement>('pageRef')
+const rowsRef = useTemplateRef<HTMLElement>('rowsRef')
+const restoreScroll = useScrollRestore(() => [rowsRef.value, scrollParent(pageRef.value)])
+
+onMounted(async () => {
+  // 两样都等：手机上列表上面的进度条、知识点那一排是 loadSide 拉回来才撑开的，早滚就差了这一截
+  await Promise.allSettled([listProblems(), loadSide()])
+  restoreScroll()
 })
 
 function selectTag(name: string) {
@@ -391,7 +399,7 @@ const gridColumns = computed(() => (showStatus.value ? '40px 72px minmax(0, 1fr)
 </script>
 
 <template>
-  <div class="page" :class="{ mobile: isMobile }">
+  <div ref="pageRef" class="page" :class="{ mobile: isMobile }">
     <!-- ================= 桌面 ================= -->
     <div v-if="isDesktop" class="split">
       <TagNav :tags="tags" :selected="query.tag" :all-count="allCount" :progress="mine?.byTag ?? null" @select="selectTag" />
@@ -493,7 +501,7 @@ const gridColumns = computed(() => (showStatus.value ? '40px 72px minmax(0, 1fr)
             <div>出题人</div>
             <div>做对 / 做过</div>
           </div>
-          <div class="rows">
+          <div ref="rowsRef" class="rows">
             <RouterLink v-for="row in problems" :key="row.id" :to="'/problem/' + row._id" class="row" :style="{ gridTemplateColumns: gridColumns }">
               <div v-if="showStatus" class="center"><ProblemStatus :status="row.status" /></div>
               <div class="id">{{ row._id }}</div>

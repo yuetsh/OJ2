@@ -9,6 +9,7 @@ import { ContestStatus } from 'utils/constants'
 import { parseTime, secondsToDuration } from 'utils/functions'
 import RankMini from '../components/RankMini.vue'
 import { useVisibleInterval } from 'shared/composables/visibleInterval'
+import { scrollParent, useScrollRestore } from 'shared/composables/scrollRestore'
 
 /**
  * 比赛页「题目」（设计稿「比赛重设计」B，用户选的）：一页放下。
@@ -36,6 +37,18 @@ watch(
     else pause()
   },
   { immediate: true },
+)
+
+// 点进去再按返回，回到原来滚到的地方（滚的是外层 n-layout 的容器）
+const pageRef = useTemplateRef<HTMLElement>('pageRef')
+const restoreScroll = useScrollRestore(() => [scrollParent(pageRef.value)])
+// 题目是外层 contest/detail.vue 的 init 拉的：挂上时 store 里可能还是上回那份，init 先清空再取，
+// 所以不能 immediate（按旧的那份滚了，清空那一下又塌回顶上），等它重新取回来
+watch(
+  () => contestStore.problems.length,
+  (n) => {
+    if (n) restoreScroll()
+  },
 )
 
 const board = computed(() => contestStore.scoreboard)
@@ -107,7 +120,7 @@ const warning = computed(() => tone('warning'))
 </script>
 
 <template>
-  <div class="layout">
+  <div ref="pageRef" class="layout">
     <section class="problems">
       <div class="head">
         <b>题目</b>

@@ -22,6 +22,7 @@ import RankTrend from './components/RankTrend.vue'
 import WeekTop from './components/WeekTop.vue'
 import { useRankPalette } from './palette'
 import { groupTitle, hottest, PERIOD_OPTIONS, periodLabel, SCOPE_OPTIONS, scopeLabel } from './utils'
+import { scrollParent, useScrollRestore } from 'shared/composables/scrollRestore'
 
 /**
  * 排名页（设计稿「排名重设计」G1–G3，用户要「激发竞争」「图多」「一眼看出排名」）。
@@ -65,6 +66,10 @@ function keyOf(s: RankScope, p: RankPeriod) {
   return `${s}|${p}|${s === 'all' ? '' : teacherClass.value}`
 }
 
+// 点进去再按返回，回到原来滚到的地方（滚的是外层 n-layout 的容器）
+const pageRef = useTemplateRef<HTMLElement>('pageRef')
+const restoreScroll = useScrollRestore(() => [scrollParent(pageRef.value)])
+
 async function fetchBoard(s: RankScope, p: RankPeriod, full = false) {
   const result = await getRankBoard(s, p, { className: teacherClass.value, full })
   if (!full) cache.set(keyOf(s, p), result)
@@ -96,6 +101,8 @@ async function load() {
   } finally {
     loading.value = false
   }
+  // 点了某个人的名字再按返回：回到原来那一行（只在首屏这次，切范围、切时间不动）
+  if (board.value) restoreScroll()
   loadSide()
 }
 
@@ -346,7 +353,7 @@ async function restore(userId: number) {
 </script>
 
 <template>
-  <div class="rank-page oj-page">
+  <div ref="pageRef" class="rank-page oj-page">
     <div class="toolbar" :class="{ single: !isDesktop }">
       <div class="title">
         <h2>排名</h2>

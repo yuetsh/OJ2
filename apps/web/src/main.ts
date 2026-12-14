@@ -9,6 +9,7 @@ import App from './App.vue'
 // 只为挂上 beforeinstallprompt 的监听：那个事件发得早，等顶栏挂上再听会错过
 import 'shared/composables/installApp'
 import { admins, ojs } from './routes'
+import { trackHistoryMoves } from 'shared/composables/scrollRestore'
 
 /**
  * iPhone 上点进字号小于 16px 的输入框（Naive 的输入框是 14px、代码编辑器 15px），
@@ -26,6 +27,8 @@ const router = createRouter({
   history: createWebHistory(),
   routes: [ojs, admins],
 })
+// 列表页按返回回到原来滚到的地方要分清「返回」和「新点进来」，见 scrollRestore.ts
+trackHistoryMoves(router)
 
 const pinia = createPinia()
 

@@ -9,6 +9,7 @@ import { rgba, useTone } from 'shared/composables/tone'
 import { parseTime } from 'utils/functions'
 import type { ProblemSet } from 'utils/types'
 import { badgeCondition, ladder, nextBadge } from './badges'
+import { scrollParent, useScrollRestore } from 'shared/composables/scrollRestore'
 
 /**
  * 专题列表（设计稿「题单重设计」列表 A）：老师正在布置的专题单独一排大卡片 —— 做对几道、
@@ -26,12 +27,17 @@ const sets = ref<ProblemSet[]>([])
 const loaded = ref(false)
 const keyword = ref('')
 
+// 点进去再按返回，回到原来滚到的地方（滚的是外层 n-layout 的容器）
+const pageRef = useTemplateRef<HTMLElement>('pageRef')
+const restoreScroll = useScrollRestore(() => [scrollParent(pageRef.value)])
+
 onMounted(async () => {
   try {
     sets.value = (await getProblemSetList(0, 250)).results
   } finally {
     loaded.value = true
   }
+  restoreScroll()
 })
 
 const shown = computed(() => {
@@ -91,7 +97,7 @@ const doneBackground = computed(() => rgba(theme.value.successColor, 0.05))
 </script>
 
 <template>
-  <div class="page oj-page">
+  <div ref="pageRef" class="page oj-page">
     <div class="top">
       <h2>专题</h2>
       <!-- 没有布置中的，就只有一组：数量写在标题旁边，不再另起一行「专题 14 个」把标题再说一遍 -->

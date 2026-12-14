@@ -13,6 +13,7 @@ import ProjectTile from './components/ProjectTile.vue'
 import ProjectTree from './components/ProjectTree.vue'
 import SegBar from './components/SegBar.vue'
 import './learn.css'
+import { scrollParent, useScrollRestore } from 'shared/composables/scrollRestore'
 
 /**
  * 自学首页 /learn（设计稿「自学首页」）：最上面「接着学」，下面按项目分组的课程地图。
@@ -35,6 +36,10 @@ interface Course {
 
 const courses = ref<Course[]>([])
 const loaded = ref(false)
+// 点进去再按返回，回到原来滚到的地方（滚的是外层 n-layout 的容器）
+const pageRef = useTemplateRef<HTMLElement>('pageRef')
+const restoreScroll = useScrollRestore(() => [scrollParent(pageRef.value)])
+
 const tab = ref<TutorialType>(route.query.course === 'c' ? 'c' : 'python')
 
 async function load() {
@@ -53,6 +58,7 @@ async function load() {
   // 没指定看哪门课时，打开最近在学的那门
   if (!route.query.course && resume.value) tab.value = resume.value.course.type
   loaded.value = true
+  restoreScroll()
 }
 
 function latestViewed(course: Course) {
@@ -117,7 +123,7 @@ onMounted(load)
 </script>
 
 <template>
-  <div class="home">
+  <div ref="pageRef" class="home">
     <template v-if="loaded">
       <!-- 第一排：接着学 + 另一门课；一课没学过就是两张「开始学」 -->
       <div class="top" :class="{ two: !resume }">
