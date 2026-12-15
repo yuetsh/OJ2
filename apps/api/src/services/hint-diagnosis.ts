@@ -7,6 +7,7 @@ import { and, desc, eq, isNotNull } from 'drizzle-orm'
 import { config } from '../config'
 import { db, schema } from '../db'
 import { JudgeStatus, judgeStatusName } from '../judge/status'
+import { parseProblemTemplate } from '../judge/template'
 import { asRecord } from '../util'
 import { completeChat } from './ai'
 import { KEY_LINE_LEVEL } from './hint-filter'
@@ -61,6 +62,11 @@ export const HINT_PROMPT_LEVELED_DIAGNOSED = 4
  */
 export const HINT_PROMPT_BRIEFED = 5
 export const HINT_PROMPT_BRIEFED_DIAGNOSED = 6
+/**
+ * 7（2026-12-15）：改错题。只有 L0，不跑诊断（诊断给的「问题定位」喂进去，反问也会绕着那一行问，
+ * 等于告诉学生错在哪），prompt 里多一段「这是改错题」和老师给的原始代码
+ */
+export const HINT_PROMPT_FIX = 7
 
 /** 诊断这一段让学生干等着（提示还没开始流），超时就退回单段式，别让按钮一直转 */
 const DIAGNOSE_TIMEOUT_MS = 20_000
@@ -334,8 +340,33 @@ function compilePrompt(row: HintRow, diagnosis: HintDiagnosis | null) {
  * 第二段（生成提示）的 prompt。**这里永远不放标准答案和测试点原文**，理由见文件头。
  * `level` 是这次要给的等级，编译失败那一档走 `compilePrompt`。
  */
+/**
+ * 改错题的提示：学生要在老师给的有错的程序上改，最多改几行。找到错在哪正是这道题要练的，
+ * 所以只能反问（level 封顶在 FIX_HINT_MAX_LEVEL），也不给诊断
+ */
+function fixPrompt(row: HintRow, maxLines: number, level: number) {
+  const raw = asRecord(row.problem.template)[row.submission.language]
+  const original = typeof raw === 'string' ? parseProblemTemplate(raw).template : ''
+  const system = [
+    levelSystem(level),
+    `这是一道改错题：学生拿到的是老师写的一份有错的程序，要在上面最多改 ${maxLines} 行，让它通过所有测试点。`,
+    '找到错在哪一行正是这道题要练的，所以绝对不能说出、也不能暗示是哪一行、哪个变量、哪个式子错了。',
+    '问题要引导学生拿题目要求和例子，一行一行核对程序在做什么；不要建议重写程序。',
+  ].join('\n')
+  const prompt = [
+    problemBrief(row),
+    `语言：${row.submission.language}`,
+    `结果：${judgeStatusName(row.submission.result)}`,
+    `错误：${errInfo(row)}`,
+    ...(original ? [`老师给的原始程序：\n${numbered(original.slice(0, 2000))}`] : []),
+    `学生现在的代码：\n${numbered(row.submission.code.slice(0, 2000))}`,
+  ].join('\n')
+  return { system, prompt, version: HINT_PROMPT_FIX }
+}
+
 export function hintPrompt(row: HintRow, diagnosis: HintDiagnosis | null, level: number) {
   if (level === HINT_LEVEL_COMPILE) return compilePrompt(row, diagnosis)
+  if (row.problem.fixMaxLines !== null) return fixPrompt(row, row.problem.fixMaxLines, level)
   const system = diagnosis
     ? `${levelSystem(level)}\n问题已经定位好了，会在「问题定位」里给出，就围着它说。把握低时别说得太肯定。不要提到「诊断」「定位」这些说法。`
     : levelSystem(level)

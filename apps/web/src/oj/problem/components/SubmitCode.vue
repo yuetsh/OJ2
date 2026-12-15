@@ -6,6 +6,7 @@ import { getSubmitButtonState } from './submitButtonState'
 import { useBreakpoints } from 'shared/composables/breakpoints'
 import { useUserStore } from 'shared/store/user'
 import { SubmissionStatus } from 'utils/constants'
+import { useFixState } from '../composables/fixState'
 
 /**
  * 提交按钮。只把点击交给 store：提交的状态在 submission store，结果显示在左栏的
@@ -22,6 +23,7 @@ const submissionStore = useSubmissionStore()
 const route = useRoute()
 
 const { isDesktop } = useBreakpoints()
+const fixState = useFixState()
 
 const buttonState = computed(() =>
   getSubmitButtonState({
@@ -31,6 +33,7 @@ const buttonState = computed(() =>
     isSubmitting: submissionStore.isSubmittingRequest || submissionStore.submitting,
     isJudging: submissionStore.judging || submissionStore.pending,
     isCooldown: submissionStore.isCooldown,
+    overChanged: !!fixState.value?.over,
   }),
 )
 

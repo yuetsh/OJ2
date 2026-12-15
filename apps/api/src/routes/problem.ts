@@ -60,6 +60,7 @@ function typeFilter(type: ProblemTypeFilter | undefined) {
   if (type === 'flowchart') return eq(schema.problem.allowFlowchart, true)
   if (type === 'ast') return sql`${schema.problem.astRules} is not null`
   if (type === 'sql') return sql`${schema.problem.languages} @> '["SQL"]'::jsonb`
+  if (type === 'fix') return sql`${schema.problem.fixMaxLines} is not null`
   return undefined
 }
 
@@ -107,6 +108,7 @@ function listItem(
     showFlowchart: row.problem.showFlowchart,
     hasAstRules: row.problem.astRules !== null,
     isSql: isSqlProblem(row.problem),
+    isFix: row.problem.fixMaxLines !== null,
     // 流程图评到 A / S 也打勾：problemStates 已经把它算进 solved
     myStatus: states?.solved.has(id) ? JudgeStatus.ACCEPTED : typeof status === 'number' ? status : null,
     solvedUsers: counts.get(id)?.solved ?? 0,
@@ -470,6 +472,7 @@ route('GET /problems/:displayId', optionalAuth, async (c, ok) => {
     sqlDisplay: row.problem.sqlDisplay,
     // 代码要求：只给渲染好的文案，规则原文不下发给学生
     astRequirements: astRequirements(row.problem.astRules),
+    fixMaxLines: row.problem.fixMaxLines,
   } satisfies ProblemDetail
 
   return ok(data)

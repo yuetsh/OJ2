@@ -800,3 +800,11 @@ export function saveAdminModelTraining(id: number, body: SaveModelTrainingReques
 export function deleteAdminModelTraining(id: number) {
   return call('DELETE /admin/model-trainings/:id', { path: { id } })
 }
+
+/**
+ * 和学生提交前同一个排版（出题页检查改错题用）。C / C++ 编不过、Python 有语法错误时不排：
+ * 前者原样退回，后者回 syntax-error
+ */
+export function formatCodeLikeSubmit(code: string, language: 'python' | 'c' | 'cpp') {
+  return call('POST /code/format', { body: { code, language } })
+}

@@ -271,6 +271,7 @@ route('GET /contests/:id/problems', optionalAuth, requireContestAccess('problems
           showFlowchart: problem.showFlowchart,
           hasAstRules: problem.astRules !== null,
           isSql: isSqlProblem(problem),
+          isFix: problem.fixMaxLines !== null,
           myStatus: myStatusOf(statuses, problem.id),
           // 按人数是公开题库列表的列；比赛题表看的是榜单，不下发
           solvedUsers: 0,
@@ -339,6 +340,7 @@ route('GET /contests/:id/problems/:displayId', optionalAuth, requireContestAcces
     sqlDisplay: row.problem.sqlDisplay,
     // 代码要求：只给渲染好的文案，规则原文不下发给学生
     astRequirements: astRequirements(row.problem.astRules),
+    fixMaxLines: row.problem.fixMaxLines,
   })
 })
 

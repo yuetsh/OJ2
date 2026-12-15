@@ -100,6 +100,8 @@ export async function decideHintLevel(
   userId: number,
   submission: { problemId: number; result: number; createTime: string },
   more: boolean,
+  /** 这道题最高到哪一级。改错题是 FIX_HINT_MAX_LEVEL，其余题都开到 HINT_MAX_LEVEL */
+  maxLevel: number = HINT_MAX_LEVEL,
 ): Promise<HintLevelDecision> {
   // 编译失败自成一档：不看阶梯、不动阶梯，也就没有「再多一点」可点
   if (submission.result === JudgeStatus.COMPILE_ERROR) return { level: HINT_LEVEL_COMPILE, canEscalate: false }
@@ -108,7 +110,9 @@ export async function decideHintLevel(
   const ladder = await currentLadder(userId, problemId)
   // 这道题还没开过阶梯：从 L0 起，而这条提示就是 L0 的锚点，不可能已经有更新的提交
   if (!ladder) return { level: 0, canEscalate: false }
-  const unlocked = ladder.level < HINT_MAX_LEVEL && (await hasNewerSubmission(userId, problemId, ladder.anchor))
+  // 封顶以上的等级不会再出现：题改成改错题之前开过的高等级，也按封顶那一级生成
+  if (ladder.level >= maxLevel) return { level: Math.min(ladder.level, maxLevel), canEscalate: false }
+  const unlocked = ladder.level < maxLevel && (await hasNewerSubmission(userId, problemId, ladder.anchor))
   if (more && unlocked) return { level: ladder.level + 1, canEscalate: false }
   return { level: ladder.level, canEscalate: unlocked }
 }

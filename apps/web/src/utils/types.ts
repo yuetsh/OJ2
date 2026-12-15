@@ -141,6 +141,7 @@ export interface ProblemRow {
   showFlowchart: boolean
   hasAstRules: boolean
   isSql: boolean
+  isFix: boolean
   solvedUsers: number
   triedUsers: number
 }
@@ -156,6 +157,7 @@ export interface AdminProblemRow {
   tags: string[]
   isSql: boolean
   hasAstRules: boolean
+  isFix: boolean
   allowFlowchart: boolean
   showFlowchart: boolean
   // 比赛题目列表恒为 null —— 只有公开题列表下发最高票评价

@@ -103,6 +103,15 @@ const astRequirements = computed(() => Object.entries(problem.value?.astRequirem
       </div>
     </header>
 
+    <!-- 改错要求排在最前面（设计 docs/specs/2026-12-15-fix-problem-design.md 5.2）：
+         不先看到这一节，学生会以为编辑器里那份是可以直接交的答案 -->
+    <section v-if="problem.fixMaxLines !== null" class="block">
+      <SectionHead icon="fix" tone="amber">改错要求</SectionHead>
+      <p class="fix-rule">
+        编辑器里的程序有错。<strong>最多改 {{ problem.fixMaxLines }} 行</strong>，让它通过所有测试点。改乱了可以在「⋯」里重置代码。
+      </p>
+    </section>
+
     <!-- 语法要求（AST 规则）放在最前面：它是硬性的判定条件，写到一半才看见就晚了。
          黄色，和提示同色；每条一行，前面的小图标说是「必须 / 不能 / 次数」哪一类 -->
     <section v-if="astRequirements.length > 0" class="block">
@@ -234,6 +243,12 @@ const astRequirements = computed(() => Object.entries(problem.value?.astRequirem
   margin: 6px 0 2px;
   font-size: 14px;
   font-weight: 600;
+}
+
+.fix-rule {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.6;
 }
 
 .rules {

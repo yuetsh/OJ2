@@ -1,6 +1,13 @@
 import { randomBytes } from 'node:crypto'
 
-import { createSubmissionRequestSchema, formatCodeRequestSchema, type SubmissionDetail, type SubmissionListItem, type SubmissionTrace } from '@oj2/contract'
+import {
+  createSubmissionRequestSchema,
+  diffFix,
+  formatCodeRequestSchema,
+  type SubmissionDetail,
+  type SubmissionListItem,
+  type SubmissionTrace,
+} from '@oj2/contract'
 import { and, count, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm'
 import { Hono } from 'hono'
 
@@ -80,6 +87,8 @@ route('POST /submissions', requireAuth, async (c, ok) => {
     .select({
       id: schema.problem.id,
       languages: schema.problem.languages,
+      template: schema.problem.template,
+      fixMaxLines: schema.problem.fixMaxLines,
     })
     .from(schema.problem)
     .where(
@@ -94,6 +103,19 @@ route('POST /submissions', requireAuth, async (c, ok) => {
   if (!problem) return failure(c, 404, 'problem-not-found', 'Problem does not exist')
   if (!problem.languages.includes(parsed.data.language)) {
     return failure(c, 400, 'language-not-allowed', `${parsed.data.language} is not allowed in the problem`)
+  }
+
+  // 改错题：改多了不落库、不进判题，和 Python「语法有错，还没有交上去」同一类（设计 4.3）。
+  // 前端提交按钮和排版之后各拦过一道，正常走不到这里，这一道防的是直接发请求。
+  // 它在令牌桶之后，被拒的这次也扣一个令牌 —— 不值得为它挪限流的位置
+  if (problem.fixMaxLines !== null) {
+    const rawTemplate = templateForLanguage(problem.template, parsed.data.language)
+    if (rawTemplate) {
+      const { changed } = diffFix(parseProblemTemplate(rawTemplate).template, parsed.data.code, parsed.data.language)
+      if (changed > problem.fixMaxLines) {
+        return failure(c, 400, 'too-many-changes', `改了 ${changed} 行，本题最多改 ${problem.fixMaxLines} 行`)
+      }
+    }
   }
 
   // 来源专题：前端只在 /problemset/:id/problem/:pid 那个入口带上它，落库纯粹是为了

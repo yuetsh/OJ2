@@ -273,6 +273,9 @@ const showAIHint = computed(() => {
   // 比赛题不给提示，和「求助」按钮一致。用 problem.contestId 而不是路由参数：
   // 带 contestId 的题目只可能从比赛入口进来（题库列表按 contest_id is null 过滤）。
   if (problemStore.problem?.contestId != null) return false
+  // 改错题的编译错误不给 AI 提示（后端同样 403）：那一档允许给出正确片段，C 少个分号这类 bug
+  // 等于直接给答案。上面那段中文的编译错误说明照给（设计 docs/specs/2026-12-15-fix-problem-design.md 6.1）
+  if (problemStore.problem?.fixMaxLines != null && props.submission.result === SubmissionStatus.compile_error) return false
   return (
     (problemStore.failCount >= HINT_MIN_FAILURES || props.submission.result === SubmissionStatus.compile_error) &&
     props.submission.result !== SubmissionStatus.accepted &&

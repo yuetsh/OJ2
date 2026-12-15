@@ -454,6 +454,11 @@ export const problemDetailSchema = z.object({
   sqlDisplay: sqlDisplaySchema.nullable(),
   // 代码要求（AST 规则的展示投影）。规则原文不下发给学生，见 astRequirementSchema
   astRequirements: astRequirementsSchema.nullable(),
+  /**
+   * 改错题最多改几行；null = 不是改错题。要改的原始代码就是 `template` 的那一份，
+   * 「改了几行」用契约的 diffFix 算（fix.ts）
+   */
+  fixMaxLines: z.number().int().nullable(),
 })
 
 export type ProblemDetail = z.infer<typeof problemDetailSchema>
@@ -473,6 +478,8 @@ export const problemListItemSchema = z.object({
   hasAstRules: z.boolean(),
   /** SQL 题（可选语言里有 SQL）：写 SQL 语句查数据库，和写 C / Python 是两回事，列表里单独标出来 */
   isSql: z.boolean(),
+  /** 改错题：在老师给的有错的程序上改，最多改几行 */
+  isFix: z.boolean(),
   /** 0 = 做对了。画流程图的题，流程图评到 A / S 也给 0（和专题、课堂条一个口径） */
   myStatus: z.number().int().nullable(),
   /**
@@ -493,8 +500,8 @@ export const similarProblemSchema = problemListItemSchema.extend({
   sharedTags: z.array(z.string()),
 })
 
-/** 题目列表「全部类型」下拉：SQL / 有参考图 / 画流程图 / 语法要求 */
-export const problemTypeFilterSchema = z.enum(['sql', 'reference', 'flowchart', 'ast'])
+/** 题目列表「全部类型」下拉：SQL / 有参考图 / 画流程图 / 语法要求 / 改错 */
+export const problemTypeFilterSchema = z.enum(['sql', 'reference', 'flowchart', 'ast', 'fix'])
 
 /**
  * 题目列表的排序：空串 = 最新创建、create_time = 最早创建，

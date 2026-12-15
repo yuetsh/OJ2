@@ -1,3 +1,4 @@
+import { diffFix } from '@oj2/contract'
 import { defineStore } from 'pinia'
 import { errorCode, errorMessage } from 'utils/api'
 import { formatCode, isFormatLanguage, submitCode } from 'oj/api'
@@ -7,6 +8,7 @@ import { useSubmissionMonitor } from 'oj/problem/composables/useSubmissionMonito
 import { useSubmissionHint } from 'oj/problem/composables/useSubmissionHint'
 import { useTrialRun } from 'oj/problem/composables/useTrialRun'
 import { restartEditTrace, snapshotEditTrace } from 'oj/problem/utils/editTrace'
+import { fixOriginal } from 'oj/problem/composables/fixState'
 import { useCollabStore } from 'shared/store/collab'
 import { LANGUAGE_FORMAT_VALUE } from 'utils/constants'
 import type { SubmitCodePayload } from 'utils/types'
@@ -104,6 +106,21 @@ export const useSubmissionStore = defineStore('submission', () => {
   const syntaxErrorInfo = ref('')
 
   /**
+   * 改错题改多了、没交上去（设计 docs/specs/2026-12-15-fix-problem-design.md 4.3）：不是一条提交、
+   * 不数进失败次数，和语法错误同一类。提交按钮在改多了的时候本来就点不了，会走到这里的是
+   * 「排版把一行拆成了两行」（`split`）和后端复核拒收的那种
+   */
+  const fixRejected = ref<{ changed: number; max: number; split: boolean } | null>(null)
+
+  /** 这份代码在改错题上改了几行；不是改错题（或这门语言没有原始代码）是 null */
+  function fixChanges(code: string, language: typeof codeStore.code.language) {
+    const problem = problemStore.problem
+    const original = fixOriginal(problem, language)
+    if (original === null || !problem || problem.fixMaxLines === null) return null
+    return { changed: diffFix(original, code, language).changed, max: problem.fixMaxLines }
+  }
+
+  /**
    * 整理编辑器里的代码（Python 用 ruff，C/C++ 用 clang-format，SQL 用 sqlparse），
    * 有变化就写回编辑器。提交前、运行例子前各走一遍，都是静默的，不提示学生。
    *
@@ -171,6 +188,9 @@ export const useSubmissionStore = defineStore('submission', () => {
     // 或者开始跟 A 的那条提交，A 判对了却把 B 标成已解决、弹 B 的点评
     const stale = () => problemStore.problem?.id !== problem.id
     syntaxErrorInfo.value = ''
+    fixRejected.value = null
+    // 排版之前改了几行：排版之后超了、排版之前没超，说明是排版把一行拆成了两行
+    const fixBefore = fixChanges(codeStore.code.value, codeStore.code.language)
 
     // 0. 提交前自动整理格式（见 tidyCode）。Python 有语法错误就不提交
     isFormatting.value = true
@@ -179,6 +199,14 @@ export const useSubmissionStore = defineStore('submission', () => {
     if (typeof tidied === 'object') {
       // CPython 的报错原文，交给 CompileErrorExplain 翻译
       syntaxErrorInfo.value = tidied.syntaxError
+      revealResult()
+      return
+    }
+
+    // 0.5 改错题：排版之后再数一遍改了几行，超了就不交（后端还会复核一次，那一道只防直接发请求）
+    const fixAfter = fixChanges(codeStore.code.value, codeStore.code.language)
+    if (fixAfter && fixAfter.changed > fixAfter.max) {
+      fixRejected.value = { ...fixAfter, split: !!fixBefore && fixBefore.changed <= fixBefore.max }
       revealResult()
       return
     }
@@ -203,7 +231,17 @@ export const useSubmissionStore = defineStore('submission', () => {
     // 2. 提交代码到后端
     isSubmittingRequest.value = true
     try {
-      const res = await submitCode(data)
+      let res: Awaited<ReturnType<typeof submitCode>>
+      try {
+        res = await submitCode(data)
+      } catch (e) {
+        // 后端按它那一份算超了（前端这边没拦住）：一样当「没交上」给学生看，不弹通用的报错
+        if (errorCode(e) !== 'too-many-changes' || stale()) throw e
+        const counted = fixChanges(data.code, data.language)
+        fixRejected.value = { changed: counted?.changed ?? 0, max: counted?.max ?? problem.fixMaxLines ?? 0, split: false }
+        revealResult()
+        return
+      }
       console.log(`[Submit] 代码已提交: ID=${res.submissionId}`)
       // 这条照常判完落库、题库里查得到，只是这一页已经换了题，不再跟
       if (stale()) return
@@ -226,6 +264,7 @@ export const useSubmissionStore = defineStore('submission', () => {
    */
   function reset() {
     syntaxErrorInfo.value = ''
+    fixRejected.value = null
     resultSegment.value = 'submit'
     monitor.reset()
     hint.clearHint()
@@ -260,6 +299,7 @@ export const useSubmissionStore = defineStore('submission', () => {
     isFormatting,
     isSubmittingRequest,
     syntaxErrorInfo,
+    fixRejected,
     isCooldown,
     submit,
     reset,

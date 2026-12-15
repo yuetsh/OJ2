@@ -9,6 +9,8 @@ import { PROBLEM_TYPE_LABEL } from '../utils/problemType'
  * - SQL：和画流程图一样重（实心底）—— 写的根本不是 C / Python，点进去之前就得知道
  * - 画流程图：最醒目（浅紫底）—— 只有这类题能交流程图，要做的事和普通题不一样
  * - 语法要求：蓝描边 —— 判题时会检查写法，要看得见
+ * - 改错：和语法要求同一档（蓝描边，靠图标和字区分）—— 提交时会查改了几行，要看得见，
+ *   但不像 SQL / 画流程图那样要做的事完全不一样
  * - 有参考图：灰描边，最轻 —— 是帮助，不用提醒
  * 都带图标和字，区分不只靠颜色。名字和题目页一致：「语法要求」。
  */
@@ -21,6 +23,7 @@ const ICON: Record<ProblemTypeFilter, string> = {
   flowchart: 'ph:pencil-simple-line-bold',
   ast: 'ph:code-bold',
   reference: 'ph:flow-arrow-bold',
+  fix: 'ph:wrench-bold',
 }
 
 // 明暗两套色都交给 CSS（html.dark），这里只递主题色。**别在这里调 useDark()**：
@@ -80,12 +83,14 @@ html.dark .type-tag.sql {
   background: rgba(60, 180, 195, 0.18);
 }
 
-.type-tag.ast {
+.type-tag.ast,
+.type-tag.fix {
   color: var(--tag-info);
   border-color: #b9cdee;
 }
 
-html.dark .type-tag.ast {
+html.dark .type-tag.ast,
+html.dark .type-tag.fix {
   color: var(--tag-info-dark);
   border-color: rgba(112, 192, 232, 0.45);
 }

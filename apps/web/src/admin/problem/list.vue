@@ -125,6 +125,7 @@ function renderTitle(row: AdminProblemRow) {
   const kinds = [
     row.isSql ? h(ProblemTypeTag, { kind: 'sql' }) : null,
     row.allowFlowchart ? h(ProblemTypeTag, { kind: 'flowchart' }) : null,
+    row.isFix ? h(ProblemTypeTag, { kind: 'fix' }) : null,
     row.hasAstRules ? h(ProblemTypeTag, { kind: 'ast' }) : null,
   ]
   return h('span', { class: 'title-cell' }, [renderEditLink(router, editRoute(row.id), row.title), ...kinds])

@@ -5,6 +5,8 @@ import {
   classAnalysisRequestSchema,
   classPkAnalysisRequestSchema,
   displayName,
+  FIX_HINT_MAX_LEVEL,
+  HINT_MAX_LEVEL,
   HINT_MIN_FAILURES,
   LEARNING_PERIOD_LABELS,
   learningPeriodSchema,
@@ -267,6 +269,12 @@ route('POST /ai/hint', requireAuth, async (c) => {
   // 比赛里不给 AI 提示，和「求助」按钮同一个口径。前端在比赛路由下压根不显示按钮，
   // 这里是防直接 POST 的那一道 —— 比赛只有 ACM 模式，提示等于变相放水。
   if (row.submission.contestId !== null) return failure(c, 403, 'contest-hint-disabled', 'Hint is disabled in contests')
+  // 改错题：编译错误那档允许给出正确片段，C 的「少个分号」这类 bug 等于直接给答案（设计 6.1）。
+  // 中文的编译错误说明（前端 CompileErrorExplain，不是 AI）照给，读懂报错本来就是要练的
+  const isFix = row.problem.fixMaxLines !== null
+  if (isFix && row.submission.result === JudgeStatus.COMPILE_ERROR) {
+    return failure(c, 403, 'fix-compile-hint-disabled', 'Compile error hints are disabled for fix problems')
+  }
   // 失败次数在端点这边也要卡一道：直接 POST 完全绕开前端的显示条件 ——
   // 不然这就是个不限次数的免费 LLM 接口。数法（判题中的不算、判题机自己崩的不算）
   // 由 countFailedSubmissions 统一，题目详情的 myFailedCount 走的是同一个函数，
@@ -280,11 +288,17 @@ route('POST /ai/hint', requireAuth, async (c) => {
   const limited = await throttleAi(c)
   if (limited) return limited
   // 这次按第几级生成。等级记在「学生 × 题目」上，怎么算出来的见 services/hint-level.ts
-  const { level, canEscalate } = await decideHintLevel(c.get('user')!.id, row.submission, parsed.data.more === true)
+  const { level, canEscalate } = await decideHintLevel(
+    c.get('user')!.id,
+    row.submission,
+    parsed.data.more === true,
+    isFix ? FIX_HINT_MAX_LEVEL : HINT_MAX_LEVEL,
+  )
   // 标准答案**只进诊断那一段**、出参只有枚举和行号；生成提示这一段看不到它。
   // 为什么这么拆、诊断怎么退回单段式，见 services/hint-diagnosis.ts 的文件头
   const startedAt = performance.now()
-  const { diagnosis, error: diagnosisError } = await hintDiagnosis(row)
+  // 改错题不诊断：「问题定位」喂进去，反问也会绕着那一行问（见 hint-diagnosis.ts 的 HINT_PROMPT_FIX）
+  const { diagnosis, error: diagnosisError } = isFix ? { diagnosis: null, error: null } : await hintDiagnosis(row)
   const { system, prompt, version } = hintPrompt(row, diagnosis, level)
   const base = {
     submissionId: row.submission.id,

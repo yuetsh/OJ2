@@ -341,6 +341,8 @@ async function save() {
       tags: form.tags,
       languages: ['SQL'],
       template: {},
+      // SQL 题不能做成改错题（后端 fixProblemError）
+      fixMaxLines: null,
       hint: isBlankHtml(form.hint) ? '' : form.hint,
       source: form.source,
       prompt: form.prompt,

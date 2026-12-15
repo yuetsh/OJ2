@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { TEST_CASE_MAX_CASES, type ChallengeInput, type RunnableLanguage } from '@oj2/contract'
+import { diffFix, FIX_MAX_LINES_LIMIT, TEST_CASE_MAX_CASES, type ChallengeInput, type RunnableLanguage } from '@oj2/contract'
 import { useThemeVars } from 'naive-ui'
 import PageHeader from 'admin/components/PageHeader.vue'
 import { getProblemTagList } from 'shared/api'
@@ -28,6 +28,7 @@ import { cleanTags, difficultyOptions, isBlankHtml, problemListRoute, saveErrorT
 import { caseFiles, caseStatus, newRow, normalizeCase, readCaseZip, sameOutput, useCaseRunner, type AnswerSource, type CaseRow } from './components/caseRows'
 import { buildTemplate, parseTemplate, wrapWithTemplate, type TemplateParts } from './components/codeTemplate'
 import type { AstCheckState, FlowchartMode, PreviewTab } from './components/editorTypes'
+import { useFixChecks } from './components/fixChecks'
 import { emptyDoc, parseDoc, toMermaid, type FlowDoc } from 'shared/components/FlowchartEditor/model'
 
 const CodeEditor = defineAsyncComponent(() => import('shared/components/CodeEditor.vue'))
@@ -81,6 +82,8 @@ interface CodeForm {
   astRules: AstRules | null
   /** 做对之后的挑战，按语言分组（见契约 challengeSchema） */
   challenges: Record<string, ChallengeInput[]> | null
+  /** 改错题最多改几行，null = 不是改错题。原始代码就是预制代码（templates 的 template 段） */
+  fixMaxLines: number | null
   flowchartMode: FlowchartMode
   mermaidCode: string
   /** 画布画的参考流程图；null 是老题（只有手写的 Mermaid）或者还没画 */
@@ -109,6 +112,7 @@ const blankForm = (): CodeForm => ({
   templates: { Python: blankParts(), C: blankParts(), 'C++': blankParts() },
   astRules: null,
   challenges: null,
+  fixMaxLines: null,
   flowchartMode: 'none',
   mermaidCode: '',
   flowchartDoc: null,
@@ -403,7 +407,75 @@ const writeSummary = computed(() => {
   const withTemplate = form.languages.filter((l) => form.templates[l].template.trim())
   const tpl = withTemplate.length ? `预制代码 ${withTemplate.join('、')}` : '没有预制代码'
   const ruleCount = form.languages.reduce((n, l) => n + (form.astRules?.[l]?.length ?? 0), 0)
-  return `${langs} · ${tpl} · ${ruleCount ? `${ruleCount} 条语法要求` : '没有语法要求'}`
+  const fix = form.fixMaxLines !== null ? ` · 改错题，最多改 ${form.fixMaxLines} 行` : ''
+  return `${langs} · ${tpl}${fix} · ${ruleCount ? `${ruleCount} 条语法要求` : '没有语法要求'}`
+})
+
+// ---------------------------------------------------------------- 改错题
+
+/**
+ * 改错题（设计 docs/specs/2026-12-15-fix-problem-design.md 第 7 节）：学生在预制代码上改，最多改 N 行。
+ * 和「让学生自己画流程图」、挑战互斥（后端 fixProblemError 同样拦）
+ */
+const isFix = computed(() => form.fixMaxLines !== null)
+function setFix(on: boolean) {
+  form.fixMaxLines = on ? 2 : null
+}
+
+/** 拿来跑原始代码的测试数据：标准答案在上面出错的那几组不算（那是答案的问题） */
+const fixCases = computed(() => (big.value ? exampleRows.value : rows.value).filter((r) => !r.error).map((r) => ({ input: r.input, output: r.output })))
+const fixChecks = useFixChecks(() => ({
+  enabled: isFix.value,
+  languages: [...form.languages],
+  templates: form.templates,
+  answers: form.answers,
+  cases: fixCases.value,
+}))
+
+/**
+ * 标准答案和原始代码差几行：超过 N 行说明 N 定小了、标准答案是另写的一份，或者原始代码没按排版后的样子写。
+ * 学生提交前代码会先排版，所以排版检查做完了就按**标准答案排版之后**算（那才是学生改好一交时的数）；
+ * 还在查、或者标准答案排不了，就先按原样算
+ */
+function answerChanges(lang: RunnableLanguage) {
+  const original = form.templates[lang].template
+  const answer = form.answers[lang]
+  if (!original.trim() || !answer.trim()) return null
+  return formatCheck(lang)?.answerChanged ?? diffFix(original, answer, lang).changed
+}
+
+/** 这门语言的排版检查结果；还在查是 null */
+function formatCheck(lang: RunnableLanguage) {
+  const check = fixChecks.value[lang]?.format
+  return check?.state === 'done' ? check : null
+}
+
+/** 原始代码排好版：写回预制代码 */
+function applyFormatted(lang: RunnableLanguage) {
+  const check = fixChecks.value[lang]?.format
+  if (check?.state === 'done' && check.formatted) form.templates[lang].template = check.formatted
+}
+
+/** 提醒、不拦保存的那几条（写在「学生怎么写」卡片里） */
+const fixWarnings = computed(() => {
+  if (!isFix.value) return []
+  const list: string[] = []
+  for (const lang of form.languages) {
+    const check = fixChecks.value[lang]
+    if (check?.format.state === 'done' && check.format.toolDown)
+      list.push(`${lang} 的排版工具出了问题，排版这一项没查（学生提交时也排不了，会原样交上去，不影响判改了几行）。`)
+    else if (check?.format.state === 'done' && check.format.unformattable && check.format.answerChanged === null)
+      list.push(
+        `${lang} 的原始代码没法自动排版（有语法错误或者编译不过），又没有 ${lang} 的标准答案，查不了排版。请按排好版的样子写（双引号、运算符两边空格），不然学生改好之后一排版，没动的行也会算成改过。`,
+      )
+    if (check?.run.state === 'compile-error') list.push(`${lang} 的原始代码编译不过。要是 bug 就是这个，可以不管。`)
+    if (check?.run.state === 'all-pass' && big.value)
+      list.push(`${lang} 的原始代码在例子上全对了（测试数据太大，这里只能跑例子）。确认 bug 会在测试数据上出现。`)
+    const before = props.initial ? parseTemplate(props.initial.template[lang]).template : ''
+    if (props.initial && props.initial.submissionNumber > 0 && before.trim() && before !== form.templates[lang].template)
+      list.push(`这道题已经有人交过，${lang} 的原始代码改了：学生的草稿还是在旧代码上改的，可能显示改了好几行（让他重置代码就好）。`)
+  }
+  return list
 })
 
 const FLOWCHART_LABEL: Record<FlowchartMode, string> = {
@@ -572,6 +644,7 @@ async function loadProblem(data: AdminProblem) {
     challenges: data.challenges
       ? Object.fromEntries(Object.entries(data.challenges).map(([lang, list]) => [lang, list.map(({ id, wording, rules }) => ({ id, wording, rules }))]))
       : null,
+    fixMaxLines: data.fixMaxLines,
     flowchartMode: data.allowFlowchart ? 'draw' : data.showFlowchart ? 'show' : 'none',
     mermaidCode: data.mermaidCode ?? '',
     flowchartDoc: parseDoc(data.flowchartData),
@@ -691,8 +764,34 @@ const blockers = computed<Blocker[]>(() => {
   if (form.flowchartMode === 'draw' && !examples.value.length) {
     list.push({ text: '勾至少一组测试数据当例子（流程图照例子评）', section: 'cases' })
   }
+  if (isFix.value) list.push(...fixBlockers())
   return list
 })
+
+/** 改错题保存前要做到的（设计第 7 节）。拦保存的才进这里，只提醒的在 fixWarnings */
+function fixBlockers(): Blocker[] {
+  const list: Blocker[] = []
+  if (form.flowchartMode === 'draw') list.push({ text: '改错题不能让学生自己画流程图，换成「不用」或「参考流程图」', section: 'flowchart', severe: true })
+  if (form.languages.some((lang) => form.challenges?.[lang]?.length)) list.push({ text: '改错题不能配挑战，删掉挑战', section: 'challenge', severe: true })
+  for (const lang of form.languages) {
+    if (!form.templates[lang].template.trim()) {
+      list.push({ text: `写 ${lang} 的原始代码（改错题在它上面改）`, section: 'write', severe: true })
+      continue
+    }
+    const changed = answerChanges(lang)
+    if (changed !== null && changed > form.fixMaxLines!)
+      list.push({ text: `${lang} 的标准答案和原始代码差了 ${changed} 行，超过了最多改的 ${form.fixMaxLines} 行`, section: 'write', severe: true })
+    const check = fixChecks.value[lang]
+    if (!check || check.format.state === 'checking' || check.run.state === 'checking') {
+      list.push({ text: `等 ${lang} 的原始代码检查完`, section: 'write' })
+      continue
+    }
+    if (check.format.state === 'done' && check.format.formatted) list.push({ text: `把 ${lang} 的原始代码排好版`, section: 'write', severe: true })
+    if (check.run.state === 'all-pass' && !big.value)
+      list.push({ text: `${lang} 的原始代码在 ${check.run.total} 组测试数据上全对了，bug 没埋进去`, section: 'write', severe: true })
+  }
+  return list
+}
 
 function jump(blocker: Blocker) {
   open[blocker.section] = true
@@ -754,6 +853,7 @@ async function save() {
       flowchartHint: form.flowchartHint.trim(),
       astRules: form.astRules,
       challenges: form.challenges,
+      fixMaxLines: form.fixMaxLines,
       sqlConfig: null,
       sqlDisplay: null,
       contestId: props.contestID ? Number(props.contestID) : null,
@@ -1020,7 +1120,13 @@ onMounted(async () => {
               </n-radio-button>
             </n-radio-group>
           </div>
-          <n-text depth="3" class="note"> 学生打开编辑器时里面已经有的代码，比如先把输入写好，让学生专心写判断。 </n-text>
+          <n-text depth="3" class="note">
+            {{
+              isFix
+                ? '学生要改的那份有错的程序，每种能交的语言都要写。学生打开编辑器就是它，「重置代码」也回到它。'
+                : '学生打开编辑器时里面已经有的代码，比如先把输入写好，让学生专心写判断。'
+            }}
+          </n-text>
           <template v-for="lang in form.languages" :key="lang">
             <template v-if="templateTab === lang">
               <CodeEditor
@@ -1028,7 +1134,7 @@ onMounted(async () => {
                 :language="lang"
                 :font-size="14"
                 :height="codeHeight(form.templates[lang].template, 4, 16)"
-                placeholder="不写就用全站默认的"
+                :placeholder="isFix ? '有错的程序，学生在它上面改' : '不写就用全站默认的'"
               />
               <n-button size="tiny" class="hiddenToggle" @click="showHidden = !showHidden">
                 藏在学生代码前面 / 后面一起运行的代码（学生看不到） {{ showHidden ? '▴' : '▾' }}
@@ -1040,6 +1146,53 @@ onMounted(async () => {
                 <CodeEditor v-model:value="form.templates[lang].append" :language="lang" :font-size="13" height="80px" />
               </template>
             </template>
+          </template>
+          <n-divider class="thin" />
+          <div class="inlineRow">
+            <span class="label rowLabel">改错题</span>
+            <n-switch :value="isFix" size="small" @update:value="setFix" />
+            <template v-if="isFix">
+              <span>最多改</span>
+              <n-input-number v-model:value="form.fixMaxLines" :min="1" :max="FIX_MAX_LINES_LIMIT" :show-button="false" size="small" style="width: 64px" />
+              <span>行</span>
+            </template>
+          </div>
+          <n-text depth="3" class="note">
+            打开后预制代码就是要学生改的有错的程序，学生最多改几行、让它通过所有测试点（改、加、删一行都算一行）。不能和「让学生自己画流程图」、挑战一起用。
+          </n-text>
+          <template v-if="isFix">
+            <ul class="fixChecks">
+              <li v-for="lang in form.languages" :key="lang">
+                <b>{{ lang }}</b>
+                <template v-if="!form.templates[lang].template.trim()"><span class="bad">还没写原始代码</span></template>
+                <template v-else>
+                  <span
+                    v-if="answerChanges(lang) !== null"
+                    :class="{ bad: answerChanges(lang)! > form.fixMaxLines! }"
+                    title="按标准答案排版之后算 —— 学生改好、提交前自动排版，就是这个数"
+                  >
+                    标准答案改了 {{ answerChanges(lang) }} 行
+                  </span>
+                  <template v-if="formatCheck(lang) === null">
+                    <span class="muted">在检查排版…</span>
+                  </template>
+                  <span v-else-if="formatCheck(lang)!.formatted" class="bad">
+                    还没排好版
+                    <n-button size="tiny" @click="applyFormatted(lang)">排好版</n-button>
+                  </span>
+                  <span v-else-if="formatCheck(lang)!.toolDown" class="warn">排版工具出了问题，没查</span>
+                  <span v-else-if="formatCheck(lang)!.unformattable" class="warn">查不了排版</span>
+                  <span v-else>排版没问题</span>
+                  <span v-if="!fixChecks[lang] || fixChecks[lang]!.run.state === 'checking'" class="muted">在跑测试数据…</span>
+                  <span v-else-if="fixChecks[lang]!.run.state === 'fails'">
+                    在 {{ (fixChecks[lang]!.run as { wrong: number }).wrong }} / {{ (fixChecks[lang]!.run as { total: number }).total }} 组测试数据上出错
+                  </span>
+                  <span v-else-if="fixChecks[lang]!.run.state === 'all-pass'" :class="big ? 'warn' : 'bad'">测试数据全对了，bug 没埋进去</span>
+                  <span v-else-if="fixChecks[lang]!.run.state === 'compile-error'" class="warn">编译不过</span>
+                </template>
+              </li>
+            </ul>
+            <div v-for="(text, i) in fixWarnings" :key="i" class="notice warn">{{ text }}</div>
           </template>
           <n-divider class="thin" />
           <AstRulesEditor v-model="form.astRules" v-model:checks="astChecks" :languages="form.languages" :answers="answersForAst" />
@@ -1055,8 +1208,11 @@ onMounted(async () => {
           <span class="grow"></span>
           <span class="caret">{{ open.challenge ? '⌃' : '›' }}</span>
         </button>
+        <!-- 改错题不能配挑战：挑战是做对之后再交一次、换一种写法，那一次照样要过改动检查，
+             「不用循环」这类在 N 行之内做不到。已经配了的留着编辑器让老师删 -->
+        <div v-if="open.challenge && isFix" class="notice warn">改错题不能配挑战（挑战要换一种写法再交一次，最多改几行的限制下基本做不到）。</div>
         <ChallengeEditor
-          v-if="open.challenge"
+          v-if="open.challenge && (!isFix || form.languages.some((lang) => form.challenges?.[lang]?.length))"
           v-model="form.challenges"
           :languages="form.languages"
           :answers="answersForAst"
@@ -1084,10 +1240,10 @@ onMounted(async () => {
               </span>
             </label>
             <label class="mode" :class="{ on: form.flowchartMode === 'draw' }">
-              <n-radio value="draw" />
+              <n-radio value="draw" :disabled="isFix && form.flowchartMode !== 'draw'" />
               <span>
                 <b>让学生自己画</b>
-                <small>按例子和测试数据评；画到 A / S 级算做完</small>
+                <small>{{ isFix ? '改错题不能用：画流程图不涉及要改的那份程序' : '按例子和测试数据评；画到 A / S 级算做完' }}</small>
               </span>
             </label>
           </n-radio-group>
@@ -1260,6 +1416,36 @@ onMounted(async () => {
 
 .notice.warn {
   background-color: rgba(240, 160, 32, 0.12);
+}
+
+/* 改错题每种语言一行：标准答案改了几行 · 排版 · 原始代码在测试数据上 */
+.fixChecks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.fixChecks li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.fixChecks .muted {
+  color: v-bind('theme.textColor3');
+}
+
+.fixChecks .bad {
+  color: v-bind('theme.errorColor');
+}
+
+.fixChecks .warn {
+  color: v-bind('theme.warningColor');
 }
 
 .card {

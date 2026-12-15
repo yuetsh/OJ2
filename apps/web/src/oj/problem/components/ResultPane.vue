@@ -27,7 +27,7 @@ const FlowchartResult = defineAsyncComponent(() => import('./FlowchartResult.vue
 const PeerLatest = defineAsyncComponent(() => import('./PeerLatest.vue'))
 
 const submissionStore = useSubmissionStore()
-const { submission, syntaxErrorInfo, resultSegment } = storeToRefs(submissionStore)
+const { submission, syntaxErrorInfo, fixRejected, resultSegment } = storeToRefs(submissionStore)
 const { problem } = storeToRefs(useProblemStore())
 const codeStore = useCodeStore()
 
@@ -38,12 +38,13 @@ const theme = useThemeVars()
 const { samplesRunAt } = submissionStore.trial
 
 type Segment = 'submit' | 'samples' | 'custom'
+const notSubmitted = computed(() => !!syntaxErrorInfo.value || !!fixRejected.value)
 const codeSegments = computed<{ value: Segment; label: string; time: string }[]>(() => [
   {
     value: 'submit',
-    // 语法没过就没交上去：那一段不叫「提交结果」
-    label: syntaxErrorInfo.value ? '交之前检查' : '提交结果',
-    time: !syntaxErrorInfo.value && submission.value?.createTime ? parseTime(submission.value.createTime, 'HH:mm') : '',
+    // 语法没过、改错题改多了，都是没交上去：那一段不叫「提交结果」
+    label: notSubmitted.value ? '交之前检查' : '提交结果',
+    time: !notSubmitted.value && submission.value?.createTime ? parseTime(submission.value.createTime, 'HH:mm') : '',
   },
   {
     value: 'samples',
@@ -97,6 +98,14 @@ function pick(segment: Segment) {
       <template v-if="syntaxErrorInfo">
         <ResultHeader kind="warning" title="代码有语法错误，还没有交上去" />
         <CompileErrorExplain :err-info="syntaxErrorInfo" />
+      </template>
+      <!-- 改错题改多了（设计 5.4）：没交上去，不是一条提交 -->
+      <template v-else-if="fixRejected">
+        <ResultHeader kind="warning" :title="`改了 ${fixRejected.changed} 行，本题最多改 ${fixRejected.max} 行，还没有交上去`" />
+        <p class="fix-note">
+          <template v-if="fixRejected.split">交之前自动排版，把你改的一行拆成了两行，所以多算了。把这一行写短一点再交。</template>
+          只改出错的地方。改乱了可以在「⋯」里重置代码，从头再来；改过的行在行号旁边标着蓝条。
+        </p>
       </template>
       <SubmissionResult v-else-if="submission" :submission="submission" />
       <PeerLatest v-else-if="teacherCollab" />
@@ -160,5 +169,11 @@ function pick(segment: Segment) {
 
 .empty {
   margin-top: 48px;
+}
+
+.fix-note {
+  margin: 12px 0 0;
+  font-size: 16px;
+  line-height: 1.6;
 }
 </style>

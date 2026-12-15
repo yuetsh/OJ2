@@ -10,6 +10,8 @@ import storage from 'utils/storage'
 import type { LANGUAGE } from 'utils/types'
 import { beginEditTrace, editTraceExtensions } from 'oj/problem/utils/editTrace'
 import { errorMarkExtensions } from 'oj/problem/utils/errorMark'
+import { fixBaseFacet, fixMarkExtensions, type FixBase } from 'oj/problem/utils/fixMark'
+import { fixOriginal } from '../composables/fixState'
 import { editorFocusTracker } from 'oj/problem/utils/symbolKeys'
 import { hangWrapExtensions } from 'shared/extensions/hangIndent'
 import EditorToolbar from './EditorToolbar.vue'
@@ -89,9 +91,17 @@ const { isDesktop } = useBreakpoints()
 
 // 拼一次、留同一个数组：每次渲染新建会让编辑器反复重配扩展。
 // 手机上另加折行（20px 一行只放得下二十来个字，长行看不见右半截）
-const desktopExtensions = [...editTraceExtensions, ...errorMarkExtensions, editorFocusTracker]
+const desktopExtensions = [...editTraceExtensions, ...errorMarkExtensions, ...fixMarkExtensions, editorFocusTracker]
 const mobileExtensions = [...desktopExtensions, ...hangWrapExtensions]
-const editorExtensions = computed(() => (isDesktop.value ? desktopExtensions : mobileExtensions))
+/**
+ * 改错题的原始代码（行号旁标出改过的行，见 utils/fixMark.ts）。只在换题、换语言时变，
+ * 变了编辑器的扩展隔间重配一次，别的扩展都是同一批实例、状态不丢
+ */
+const fixBase = computed<FixBase | null>(() => {
+  const original = fixOriginal(problem.value, codeStore.code.language)
+  return original === null ? null : { original, language: codeStore.code.language }
+})
+const editorExtensions = computed(() => [...(isDesktop.value ? desktopExtensions : mobileExtensions), fixBaseFacet.of(fixBase.value)])
 
 const contestID = route.params.contestID || null
 // 草稿存在哪个键下（专题入口单独一份），和「重置代码」共用一份算法

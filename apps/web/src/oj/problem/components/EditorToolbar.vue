@@ -15,6 +15,7 @@ import SubmitCode from './SubmitCode.vue'
 import { useProblemPageContext } from '../composables/problemPageContext'
 import { openStatistics, useEditorMenu } from '../composables/editorMenu'
 import { useCollabHere, useTeacherCollab } from '../composables/teacherCollab'
+import { useFixState } from '../composables/fixState'
 
 const SubmitFlowchart = defineAsyncComponent(() => import('./SubmitFlowchart.vue'))
 const FlowchartControls = defineAsyncComponent(() => import('./FlowchartControls.vue'))
@@ -155,6 +156,18 @@ const changeLanguage = (v: LANGUAGE) => {
   emit('changeLanguage', v)
 }
 
+/**
+ * 改错题「已改 1 / 2 行」（设计 5.3）。挨着提交按钮：它决定提交按钮能不能点，
+ * 所以窄的时候也不收进「⋯」，缩成「1/2」。手机上提交按钮在底部那条，这里跟在语言选择后面
+ */
+const fixState = useFixState()
+const fixText = computed(() => {
+  const state = fixState.value
+  if (!state) return ''
+  if (narrow.value) return `${state.changed}/${state.max}`
+  return state.over ? `改了 ${state.changed} 行，最多 ${state.max} 行` : `已改 ${state.changed} / ${state.max} 行`
+})
+
 // 语言回退不在这里做：它得排在载入草稿之前，见 problem store 的 supportedLanguage
 </script>
 
@@ -207,6 +220,10 @@ const changeLanguage = (v: LANGUAGE) => {
       <template #icon><Icon icon="ph:play-fill" /></template>
       运行例子
     </n-button>
+
+    <span v-if="fixState && !drawing" class="fix-count" :class="{ over: fixState.over }" :title="`改错题：最多改 ${fixState.max} 行`">
+      {{ fixText }}
+    </span>
 
     <SubmitFlowchart v-if="codeStore.code.language === 'Flowchart' && isDesktop" />
 
@@ -313,6 +330,19 @@ const changeLanguage = (v: LANGUAGE) => {
 
 .help-icon {
   margin-right: 4px;
+}
+
+.fix-count {
+  flex: none;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: v-bind('theme.textColor2');
+}
+
+.fix-count.over {
+  font-weight: 600;
+  color: v-bind('theme.errorColor');
 }
 
 .help.busy {

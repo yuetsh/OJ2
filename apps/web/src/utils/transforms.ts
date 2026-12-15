@@ -19,6 +19,7 @@ export function toProblemRow(result: ProblemListItem): ProblemRow {
     showFlowchart: result.showFlowchart,
     hasAstRules: result.hasAstRules,
     isSql: result.isSql,
+    isFix: result.isFix,
     solvedUsers: result.solvedUsers,
     triedUsers: result.triedUsers,
   }

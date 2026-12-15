@@ -10,6 +10,7 @@ import { classNameSchema } from './username'
 import type { WebsiteConfig } from './site'
 import { badgeConditionTypeSchema } from './problemset'
 import { problemLanguageSchema, runnableLanguageSchema } from './language'
+import { FIX_MAX_LINES_LIMIT } from './fix'
 import {
   astRuleSchema,
   astRulesSchema,
@@ -1008,6 +1009,7 @@ export const adminProblemListItemSchema = z.object({
   /** SQL 题：列表里标题后面挂标签；编辑时进 SQL 出题页 */
   isSql: z.boolean(),
   hasAstRules: z.boolean(),
+  isFix: z.boolean(),
   allowFlowchart: z.boolean(),
   showFlowchart: z.boolean(),
   // 最高票评价 {type, count}。**只有公开题列表下发**，比赛题列表恒传 null ——
@@ -1109,6 +1111,8 @@ export const adminProblemSchema = z.object({
   flowchartHint: z.string().nullable(),
   astRules: astRulesSchema.nullable(),
   challenges: problemChallengesSchema.nullable(),
+  /** 改错题最多改几行；null = 不是改错题。原始代码就是 template 的 TEMPLATE 段 */
+  fixMaxLines: z.number().int().nullable(),
   answers: z.array(adminProblemAnswerSchema),
   prompt: z.string().nullable(),
   sqlConfig: sqlConfigSchema.nullable(),
@@ -1183,6 +1187,11 @@ export const createProblemRequestSchema = z.object({
    * 会一保存就把挑战清了，而「不带 = 不动」又会让出题页改的挑战静默存不上
    */
   challenges: challengeInputsSchema.nullable(),
+  /**
+   * 改错题最多改几行，null = 不是改错题。和挑战、「让学生自己画」互斥，每种能交的语言都要有
+   * TEMPLATE 段 —— 这几条跨字段的校验在后端 fixProblemError，不挂在 zod 上（同 astRulesError）
+   */
+  fixMaxLines: z.number().int().min(1).max(FIX_MAX_LINES_LIMIT).nullable().default(null),
   // order_sensitive 缺省补 false —— 与旧后端 SQLConfigSerializer 的
   // `BooleanField(default=False)` 一致
   sqlConfig: sqlConfigSchema

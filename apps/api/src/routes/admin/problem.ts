@@ -33,6 +33,7 @@ import { endpoints } from '../../endpoint'
 import { failure, parseBody } from '../../http'
 import { astRulesError, checkAst, describeAstRule, pickAstRules } from '../../judge/ast'
 import { buildSqlDisplay } from '../../judge/sql'
+import { parseProblemTemplate } from '../../judge/template'
 import { completeChat } from '../../services/ai'
 import { challengesFor, challengeSuggestions, normalizeChallenges, scanPendingChallenges } from '../../services/challenge'
 import { plainText } from '../../services/hint-diagnosis'
@@ -169,6 +170,7 @@ async function serialize(row: ProblemRow) {
     flowchartHint: row.flowchartHint,
     astRules: row.astRules,
     challenges: row.challenges,
+    fixMaxLines: row.fixMaxLines,
     answers: languageAnswers(row.answers),
     prompt: row.prompt,
     sqlConfig: row.sqlConfig,
@@ -264,6 +266,7 @@ function problemValues(data: ReturnType<typeof createProblemRequestSchema.parse>
     ...referenceFlowchart(data.flowchartData, data.mermaidCode),
     flowchartHint: data.flowchartHint,
     astRules: pickAstRules(data.astRules, data.languages),
+    fixMaxLines: data.fixMaxLines,
     answers: data.answers,
     prompt: data.prompt,
     // 防脏数据：非 SQL 题不应携带 SQL 配置，对齐旧 common_checks
@@ -274,6 +277,26 @@ function problemValues(data: ReturnType<typeof createProblemRequestSchema.parse>
 type ProblemInput = ReturnType<typeof createProblemRequestSchema.parse>
 
 /**
+ * 改错题的结构校验（设计 docs/specs/2026-12-15-fix-problem-design.md 第 7 节）。
+ * 要跑代码的那几条（原始代码排没排好版、在测试数据上是不是真有错、标准答案改了几行）只在出题页做，
+ * 和标准答案、语法要求的做法一致；这里只拦「存进去就不成立」的组合。
+ */
+function fixProblemError(data: ProblemInput): string | null {
+  if (data.fixMaxLines === null) return null
+  if (isSqlProblem(data)) return 'SQL 题不能做成改错题'
+  // 画流程图不涉及原始代码，两件事放一道题里说不清做完算哪个
+  if (data.allowFlowchart) return '改错题不能同时让学生自己画流程图'
+  // 挑战是做对之后再交一次、换一种写法，那一次照样要过改动检查，「不用循环」这类在 N 行之内做不到
+  // （只看能交的语言：别的语言下的挑战保存时本来就会被 normalizeChallenges 丢掉）
+  if (data.languages.some((language) => (data.challenges?.[language]?.length ?? 0) > 0)) return '改错题不能配挑战'
+  for (const language of data.languages) {
+    const raw = data.template[language]
+    if (!raw || !parseProblemTemplate(raw).template.trim()) return `改错题每种能交的语言都要写原始代码（${language} 还没写）`
+  }
+  return null
+}
+
+/**
  * 保存前的全部校验：公共校验 + SQL 题的展示数据。新建公开题、新建比赛题、编辑题目
  * 三条路径共用 —— 原来各抄一份，比赛题那份还把算好的 sqlDisplay 丢了（见 insertProblem）。
  *
@@ -282,6 +305,8 @@ type ProblemInput = ReturnType<typeof createProblemRequestSchema.parse>
 async function validateProblem(data: ProblemInput, previousChallenges: ProblemChallenges | null = null): Promise<{ error: string } | Validated> {
   const checked = commonChecks(data)
   if ('error' in checked) return checked
+  const fixError = fixProblemError(data)
+  if (fixError) return { error: fixError }
   const normalized = normalizeChallenges(data.challenges, previousChallenges, data.languages)
   if ('error' in normalized) return normalized
   const { challenges } = normalized
@@ -439,6 +464,7 @@ route('GET /admin/problems', requireProblemPermission, async (c, ok) => {
           tags: tags.get(problem.id) ?? [],
           isSql: isSqlProblem(problem),
           hasAstRules: problem.astRules !== null,
+          isFix: problem.fixMaxLines !== null,
           allowFlowchart: problem.allowFlowchart,
           showFlowchart: problem.showFlowchart,
           topReaction: topReactions.get(problem.id) ?? null,
@@ -616,6 +642,7 @@ route('GET /admin/contests/:contestId/problems', requireProblemPermission, async
           tags: tags.get(problem.id) ?? [],
           isSql: isSqlProblem(problem),
           hasAstRules: problem.astRules !== null,
+          isFix: problem.fixMaxLines !== null,
           allowFlowchart: problem.allowFlowchart,
           showFlowchart: problem.showFlowchart,
           topReaction: null,

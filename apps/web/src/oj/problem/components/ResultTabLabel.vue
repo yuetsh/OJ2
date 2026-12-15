@@ -18,7 +18,7 @@ import { SubmissionStatus } from 'utils/constants'
 const props = defineProps<{ active: boolean }>()
 
 const theme = useThemeVars()
-const { submission, syntaxErrorInfo, judging, pending, submitting } = storeToRefs(useSubmissionStore())
+const { submission, syntaxErrorInfo, fixRejected, judging, pending, submitting } = storeToRefs(useSubmissionStore())
 
 const codeStore = useCodeStore()
 const flowchart = storeToRefs(useFlowchartStore())
@@ -36,7 +36,7 @@ const flowchartStatus = computed(() => {
 
 const status = computed(() => {
   if (codeStore.code.language === 'Flowchart') return flowchartStatus.value
-  if (syntaxErrorInfo.value) return { icon: 'ph:warning-bold', color: theme.value.warningColor }
+  if (syntaxErrorInfo.value || fixRejected.value) return { icon: 'ph:warning-bold', color: theme.value.warningColor }
   if (!submission.value) return null
   if (judging.value || pending.value || submitting.value) return { icon: 'ph:circle-notch-bold', color: theme.value.infoColor, spin: true }
   const result = submission.value.result
@@ -53,6 +53,7 @@ const resultKey = computed(() => {
   if (!status.value) return ''
   if (codeStore.code.language === 'Flowchart') return `flowchart:${flowchart.evaluatedSeq.value}:${flowchart.phase.value}`
   if (syntaxErrorInfo.value) return `syntax:${syntaxErrorInfo.value}`
+  if (fixRejected.value) return `fix:${fixRejected.value.changed}`
   return `submission:${submission.value?.id}:${submission.value?.result}`
 })
 const readKey = ref('')

@@ -15,6 +15,7 @@ export type SectionIcon =
   | 'samples'
   | 'hint'
   | 'rules'
+  | 'fix'
   | 'table'
   | 'expected'
   | 'flowchart'
@@ -30,6 +31,7 @@ const ICON: Record<SectionIcon, string> = {
   samples: 'ph:flask',
   hint: 'ph:lightbulb',
   rules: 'ph:code',
+  fix: 'ph:wrench',
   table: 'ph:table',
   expected: 'ph:check-circle',
   flowchart: 'ph:flow-arrow',

@@ -13,6 +13,7 @@ export function toAdminProblemRow(result: AdminProblemListItem): AdminProblemRow
     tags: result.tags,
     isSql: result.isSql,
     hasAstRules: result.hasAstRules,
+    isFix: result.isFix,
     allowFlowchart: result.allowFlowchart,
     showFlowchart: result.showFlowchart,
     topReaction: result.topReaction,

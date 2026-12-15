@@ -236,6 +236,7 @@ const vars = computed(() => ({
                 <span class="title">
                   <span class="title-text">{{ row.title }}</span>
                   <ProblemTypeTag v-if="row.allowFlowchart" kind="flowchart" />
+                  <ProblemTypeTag v-if="row.isFix" kind="fix" />
                   <ProblemTypeTag v-if="row.hasAstRules" kind="ast" />
                 </span>
                 <span class="diff" :style="difficultyStyle(row)">{{ row.difficulty ?? '' }}</span>

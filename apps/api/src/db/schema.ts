@@ -548,6 +548,8 @@ export const problem = pgTable(
     astRules: jsonb('ast_rules').$type<AstRules>(),
     /** 做对之后的挑战，按语言分组。写入侧在 admin/problem.ts 校验，见契约 challengeSchema */
     challenges: jsonb().$type<ProblemChallenges>(),
+    /** 改错题最多改几行，null = 不是改错题。原始代码是 template 的 TEMPLATE 段，见 docs/specs/2026-12-15-fix-problem-design.md */
+    fixMaxLines: integer('fix_max_lines'),
     sqlConfig: jsonb('sql_config').$type<SqlConfig>(),
     sqlDisplay: jsonb('sql_display').$type<SqlDisplay>(),
   },
