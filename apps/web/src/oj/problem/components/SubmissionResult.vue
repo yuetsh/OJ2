@@ -13,6 +13,7 @@ import { useSubmissionStore } from 'oj/store/submission'
 import { markdownToText } from 'oj/problem/utils/plainText'
 import CompileErrorExplain from './CompileErrorExplain.vue'
 import RuntimeErrorExplain from './RuntimeErrorExplain.vue'
+import { sampleSources } from 'oj/problem/utils/inputMap'
 import WrongAnswerExplain from './WrongAnswerExplain.vue'
 import LessonNext from './LessonNext.vue'
 import ResultHeader from './ResultHeader.vue'
@@ -72,6 +73,9 @@ const runtimeError = computed(() => {
   if (!submission || submission.result !== SubmissionStatus.runtime_error) return null
   return submission.statisticInfo?.runtime_error ?? null
 })
+
+/** 输入读错了的对照图拿题目的例子来对：判错的测试点不能给学生看，例子的输入格式和它一样 */
+const exampleInputs = computed(() => sampleSources(problemStore.problem?.samples ?? []))
 
 /** 答案错误时公开样例上的对比，交给 WrongAnswerExplain；比赛提交没有（见后端 checkSamples） */
 const sampleCheck = computed(() => {
@@ -368,7 +372,7 @@ const columns: DataTableColumn<JudgeCaseResult>[] = [
         v-if="compileError || runtimeError || sampleCheck || msg || infoTable.length || submission.statisticInfo?.ast_results?.length"
       >
         <CompileErrorExplain v-if="compileError" :err-info="compileError" :language="submission.language" />
-        <RuntimeErrorExplain v-if="runtimeError" :info="runtimeError" :code="submission.code" />
+        <RuntimeErrorExplain v-if="runtimeError" :info="runtimeError" :code="submission.code" :inputs="exampleInputs" />
         <WrongAnswerExplain v-if="sampleCheck" full section="stack" :check="sampleCheck" :code="submission.code" :language="submission.language" />
         <!-- 语法要求逐条对没对：和题面的「语法要求」同一个黄色小节标题 -->
         <section v-if="submission.statisticInfo?.ast_results?.length">

@@ -1,17 +1,26 @@
 <script setup lang="ts">
 import { clearErrorMark, showErrorMark } from 'oj/problem/utils/errorMark'
 import { explainRuntimeError, type RuntimeErrorInfo } from 'oj/problem/utils/runtimeError'
+import { diagnoseInput, type InputSource } from 'oj/problem/utils/inputMap'
+import InputMapExplain from './InputMapExplain.vue'
 import SectionHead from './SectionHead.vue'
 
 /**
  * 运行时错误的中文说明（诊断由后端 judge/runtime-diagnosis.ts 给）。
  * 知道是第几行的，就把那一行代码摆出来，并在编辑器里标红；卸掉时清掉标记。
+ *
+ * 给了输入（例子、自己填的）而且是输入读错了：换成对照图（InputMapExplain），
+ * 输入的每一行连到读它的 input()，再给出改好的那几行。对不出来的照旧是一句话。
  */
 const props = defineProps<{
   info: RuntimeErrorInfo
   /** 这次提交的代码，用来摆出出错的那一行 */
   code: string
+  /** 拿来对照的输入，按顺序挨个试 */
+  inputs?: InputSource[]
 }>()
+
+const inputDiag = computed(() => (props.inputs?.length ? diagnoseInput(props.info, props.code, props.inputs) : null))
 
 const message = computed(() => explainRuntimeError(props.info, props.code))
 
@@ -36,7 +45,8 @@ onUnmounted(clearErrorMark)
 
 <template>
   <!-- 设计稿「题目页观感」结果 X：黄色小节标题说第几行，正文大小的中文说明，再把那一行代码摆出来 -->
-  <div class="explain-section">
+  <InputMapExplain v-if="inputDiag" :diag="inputDiag" :code="code" />
+  <div v-else class="explain-section">
     <SectionHead icon="problem" tone="amber">{{ info.line ? `第 ${info.line} 行出错` : '程序跑到一半出错了' }}</SectionHead>
     <p class="explain">{{ message }}</p>
     <div v-if="sourceLine" class="explain-code">

@@ -3,6 +3,7 @@ import { useMascotGuide, type MascotAction, type MascotGuide } from 'shared/masc
 import { HINT_MIN_FAILURES, isFlowchartPass } from '@oj2/contract'
 import { habitSituation, isPendingDaily, logMascotEvent, reactMascot, refreshMascotProfile, requestSpeech, spokenSpeechKeys } from 'shared/mascot/behavior'
 import { lintCode, type LintIssue, type LintRule } from '../utils/codeLint'
+import { diagnoseInput, sampleSources } from '../utils/inputMap'
 import { useChallengeStore } from 'oj/store/challenge'
 import { useFlowchartStore } from 'oj/store/flowchart'
 import type { MascotSituation } from 'shared/mascot/lines'
@@ -202,6 +203,28 @@ export function useProblemMascotGuide(showResult: (segment: ResultSegment) => vo
     actions: actions.filter((it): it is MascotAction => !!it),
   })
 
+  /**
+   * 最近一次提交是不是输入读错了（inputMap.ts 拿例子对出来的）：是就说那一句具体的
+   * （「第 1 行读到的是「珍珠」，是文字」），比「输入读对了没」有用。比赛提交没有诊断，自然是 null
+   */
+  function submissionInputGuide(...actions: (MascotAction | null)[]): MascotGuide | null {
+    const submission = submissionStore.submission
+    const info = submission?.result === SubmissionStatus.runtime_error ? submission.statisticInfo?.runtime_error : null
+    const problem = problemStore.problem
+    if (!info || !problem) return null
+    const diag = diagnoseInput(info, submission!.code, sampleSources(problem.samples))
+    return diag && { ...guide(diag.mascot.situation, ...actions), vars: diag.mascot.vars }
+  }
+
+  /** 「运行例子」里第一个跑出错的例子：拿它自己的输入对 */
+  function samplesInputGuide(...actions: (MascotAction | null)[]): MascotGuide | null {
+    const code = submissionStore.trial.samplesCode.value
+    const run = submissionStore.trial.sampleRuns.value.find((it) => it.result === SubmissionStatus.runtime_error && it.runtimeError)
+    if (!run?.runtimeError || !code) return null
+    const diag = diagnoseInput(run.runtimeError, code.value, [{ label: `例子 ${run.index + 1} 的输入`, text: run.input }])
+    return diag && { ...guide(diag.mascot.situation, ...actions), vars: diag.mascot.vars }
+  }
+
   useMascotGuide(() => {
     const problem = problemStore.problem
     if (!problem) return null
@@ -242,7 +265,7 @@ export function useProblemMascotGuide(showResult: (segment: ResultSegment) => vo
     if (submissionStore.resultSegment === 'samples' && runs.length) {
       return runs.every((run) => run.result === SubmissionStatus.accepted)
         ? guide('problem.samplesPassed', submit)
-        : guide('problem.samplesFailed', whySamples, help)
+        : (samplesInputGuide(whySamples, help) ?? guide('problem.samplesFailed', whySamples, help))
     }
 
     const result = submissionStore.submission?.result
@@ -258,6 +281,8 @@ export function useProblemMascotGuide(showResult: (segment: ResultSegment) => vo
     const failed = result === undefined ? undefined : RESULT_SITUATION[result as SubmissionStatus]
     if (failed) {
       if (stuck) return guide('problem.stuck', help, why)
+      const input = submissionInputGuide(why, help)
+      if (input) return input
       const actions = [why, failed === 'problem.wrong' ? runSamples : null, help]
       // AI 提示开了还没要：提一句，按钮带去结果里（提示在那儿）
       const hintOpen = !problem.contestId && problemStore.failCount >= HINT_MIN_FAILURES && !submissionStore.hint.hintContent.value
@@ -355,12 +380,16 @@ export function useProblemMascotGuide(showResult: (segment: ResultSegment) => vo
     },
   )
 
-  // 判完了：错了就看要不要说一句；不管对错都刷新行为数（最近的错、今天做对几道）
+  // 判完了：错了就看要不要说一句；不管对错都刷新行为数（最近的错、今天做对几道）。
+  // 要等整条提交拉回来（有 code 了）再说：WebSocket 先推来的只有结果码，诊断（输入读错了没有）
+  // 还在路上，那时候决定就只能说老毛病那几句。每条提交只说一回
+  let judgedId: string | null = null
   watch(
-    () => [submissionStore.submission?.id, submissionStore.submission?.result] as const,
-    ([id, result]) => {
+    () => [submissionStore.submission?.id, submissionStore.submission?.result, submissionStore.submission?.code !== undefined] as const,
+    ([id, result, loaded]) => {
       const problem = problemStore.problem
-      if (!id || !FINISHED(result) || !problem || !working()) return
+      if (!id || !FINISHED(result) || !loaded || !problem || !working() || judgedId === id) return
+      judgedId = id
       refreshMascotProfile(true)
       if (result === SubmissionStatus.accepted) {
         requestSpeech({ key: `ac:${problem.id}`, situation: acceptedSituation(problem._id), priority: true, cheer: true })
@@ -369,8 +398,12 @@ export function useProblemMascotGuide(showResult: (segment: ResultSegment) => vo
       const failed = RESULT_SITUATION[result as SubmissionStatus]
       if (!failed) return
       const { runSamples, help, why } = studentActions(problem)
+      const input = submissionInputGuide(why)
       if (problemStore.failCount >= STUCK_FAILS && !userStore.isTeacherOrAbove) {
         requestSpeech({ key: `stuck:${problem.id}`, ...guide('problem.stuck', help, why) })
+      } else if (input) {
+        // 输入读错了是一眼能说清的：比「没跑例子」「老毛病」都管用，先说这个
+        requestSpeech({ key: `input:${id}`, ...input })
       } else if (unsampledSubmits >= UNSAMPLED_SUBMITS && runSamples) {
         requestSpeech({ key: `unsampled:${problem.id}`, ...guide('habit.noSamples', runSamples) })
       } else {

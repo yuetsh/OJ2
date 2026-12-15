@@ -15,7 +15,7 @@ import TrialErrorNote from './TrialErrorNote.vue'
  */
 
 const submissionStore = useSubmissionStore()
-const { customInput, customOutput, customResult, customNote, customRuntimeError, customCode, customRunning } = submissionStore.trial
+const { customInput, customRanInput, customOutput, customResult, customNote, customRuntimeError, customCode, customRunning } = submissionStore.trial
 const { problem } = storeToRefs(useProblemStore())
 const codeStore = useCodeStore()
 const theme = useThemeVars()
@@ -56,6 +56,7 @@ function fillSample(input: string) {
       :note="customNote"
       :runtime-error="customRuntimeError"
       :code="customCode"
+      :input="{ label: '你填的输入', text: customRanInput }"
       :plain="inContest"
     />
     <pre v-else class="output" :class="{ empty: !customOutput }">{{ customResult === null ? '' : customOutput || '（什么都没有输出）' }}</pre>

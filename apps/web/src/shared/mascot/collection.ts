@@ -25,7 +25,7 @@ const GROUPS: Group[] = [
   { name: '打招呼', test: prefix('greet', 'first', 'familiar', 'wake', 'home.back', 'notFound', 'offHours', 'time', 'day') },
   { name: '闲聊', test: prefix('chat', 'teacher.chat') },
   { name: '上课的时候', test: prefix('teacher') },
-  { name: '做题的时候', test: prefix('problem', 'class', 'habit', 'idle', 'gentle', 'flowchart', 'submission', 'lint') },
+  { name: '做题的时候', test: prefix('problem', 'class', 'habit', 'idle', 'gentle', 'flowchart', 'submission', 'lint', 'input') },
   {
     name: '逛别的页面',
     test: prefix(

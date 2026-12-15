@@ -313,7 +313,7 @@ const SITUATION_POSE: Partial<Record<MascotSituation, readonly MascotPose[]>> = 
 export function situationPose(situation: MascotSituation): MascotPose {
   const poses = SITUATION_POSE[situation]
   if (poses) return pick(poses)
-  if (situation.startsWith('lint.')) return 'lecture'
+  if (situation.startsWith('lint.') || situation.startsWith('input.')) return 'lecture'
   return situation.startsWith('habit.') ? 'doubt' : 'idle'
 }
 

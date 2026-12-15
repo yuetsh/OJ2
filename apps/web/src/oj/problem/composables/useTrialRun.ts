@@ -112,6 +112,8 @@ export function useTrialRun() {
   const customRuntimeError = ref<TrialOutcome['runtimeError'] | null>(null)
   /** 跑「自己输入」时用的那份代码：出错那一行要从它里面摆出来，编辑器里可能已经改了 */
   const customCode = ref('')
+  /** 跑的时候输入框里是什么：输入读错了要拿它画对照图，输入框里可能已经改了 */
+  const customRanInput = ref('')
   const customRunning = ref(false)
 
   /**
@@ -147,13 +149,15 @@ export function useTrialRun() {
     const mine = ++customGeneration
     customRunning.value = true
     // 自己输入的没有标准答案，不给 output：跑完没出错就算「对」
-    const [run] = await runCases(code, target, [{ input: customInput.value }])
+    const input = customInput.value
+    const [run] = await runCases(code, target, [{ input }])
     if (mine !== customGeneration) return
     customOutput.value = run!.output
     customResult.value = run!.result
     customNote.value = run!.note ?? ''
     customRuntimeError.value = run!.runtimeError ?? null
     customCode.value = code.value
+    customRanInput.value = input
     customRunning.value = false
   }
 
@@ -171,6 +175,7 @@ export function useTrialRun() {
     customNote.value = ''
     customRuntimeError.value = null
     customCode.value = ''
+    customRanInput.value = ''
     customRunning.value = false
   }
 
@@ -185,6 +190,7 @@ export function useTrialRun() {
     customNote,
     customRuntimeError,
     customCode,
+    customRanInput,
     customRunning,
     runSamples,
     runCustom,

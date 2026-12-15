@@ -137,6 +137,7 @@ const current = computed(() => sampleRuns.value[selected.value] ?? null)
         :note="current.note"
         :runtime-error="current.runtimeError"
         :code="samplesCode?.value ?? ''"
+        :input="{ label: `例子 ${current.index + 1} 的输入`, text: current.input }"
         :plain="inContest"
       />
     </template>

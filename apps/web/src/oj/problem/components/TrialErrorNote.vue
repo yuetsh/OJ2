@@ -4,6 +4,7 @@ import { stripJudgePath } from 'utils/judge'
 import type { StatisticInfo } from '@oj2/contract'
 import CompileErrorExplain from './CompileErrorExplain.vue'
 import RuntimeErrorExplain from './RuntimeErrorExplain.vue'
+import type { InputSource } from 'oj/problem/utils/inputMap'
 
 /**
  * 试跑没跑完时给学生看的中文说明。判题机回来的是英文原文（Traceback、gcc 的报错），
@@ -21,6 +22,8 @@ const props = defineProps<{
   runtimeError?: NonNullable<StatisticInfo['runtime_error']> | null
   /** 跑的那份代码，摆出出错的那一行 */
   code?: string
+  /** 这次跑的输入（例子的、自己填的）：输入读错了的时候画对照图 */
+  input?: InputSource | null
   /**
    * 比赛里：不给具体到哪一行、什么原因的说明（设计文档第 8 节「运行例子只给对 / 没对上和
    * 原样输出」；提交那边比赛里也只给判题状态），只留按结果码的那一句
@@ -60,7 +63,7 @@ const rawOutput = computed(() => stripJudgePath(props.output))
 <template>
   <CompileErrorExplain v-if="compileError" :err-info="output" :language="language" />
   <n-flex v-else vertical :size="8">
-    <RuntimeErrorExplain v-if="runtimeExplain" :info="runtimeError!" :code="code ?? ''" />
+    <RuntimeErrorExplain v-if="runtimeExplain" :info="runtimeError!" :code="code ?? ''" :inputs="input ? [input] : []" />
     <n-alert v-else type="error" :show-icon="false">{{ message }}</n-alert>
     <n-collapse v-if="rawOutput">
       <n-collapse-item title="原始输出（英文）" name="raw">

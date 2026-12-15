@@ -466,6 +466,15 @@ export const MASCOT_LINES = {
   'lint.unclosedBracket': ['第 {line} 行的左括号没有对应的右括号'],
   'lint.extraBracket': ['第 {line} 行多了一个右括号，找不到对应的左括号'],
   'lint.unclosedQuote': ['第 {line} 行的引号没有配对，字符串要用一对引号括起来'],
+  // 输入读错了（oj/problem/utils/inputMap.ts，拿例子的输入对出来的）：结果区有对照图和改法，她只点一句
+  'input.manyOnLine': ['第 {line} 行读到的一行里有 {n} 个，先 split() 拆开，改法在结果里', '{n} 个数在同一行，用一次 input() 读进来再 split()'],
+  'input.isText': ['第 {line} 行读到的是「{text}」，是文字，不用 int()', '「{text}」又不是数，int() 转不了'],
+  'input.decimal': ['第 {line} 行读到的是小数，int() 转不了，用 float()'],
+  'input.count': ['第 {line} 行：那一行只有 {n} 个，你写了 {m} 个变量', '左边 {m} 个变量，那一行却是 {n} 个，对不上'],
+  'input.needSplit': ['第 {line} 行：一整行要先 split() 拆开，才能分给几个变量'],
+  'input.noInput': ['这题没有输入，不用写 input()', '没有输入还 input()？等不到的'],
+  'input.tooMany': ['输入只有 {n} 行，第 {line} 行的 input() 多了', 'input() 比输入的行数多，看看哪个是多写的'],
+  'input.notConverted': ['第 {line} 行读进来的 {name} 是文字，先 int() 再算', '{name} 是 input() 读的，还是文字呢'],
 } as const satisfies Record<string, readonly string[]>
 
 export type MascotSituation = keyof typeof MASCOT_LINES
