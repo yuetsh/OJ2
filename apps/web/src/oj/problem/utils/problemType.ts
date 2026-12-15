@@ -9,6 +9,15 @@ export const PROBLEM_TYPE_LABEL: Record<ProblemTypeFilter, string> = {
   fix: '改错',
 }
 
+/** 标签和「全部类型」下拉共用一套图标 */
+export const PROBLEM_TYPE_ICON: Record<ProblemTypeFilter, string> = {
+  sql: 'ph:database-bold',
+  flowchart: 'ph:pencil-simple-line-bold',
+  ast: 'ph:code-bold',
+  reference: 'ph:flow-arrow-bold',
+  fix: 'ph:wrench-bold',
+}
+
 /** 「全部类型」下拉里每项的悬停提示 */
 export const PROBLEM_TYPE_HINT: Record<ProblemTypeFilter, string> = {
   sql: '写 SQL 语句查数据库',

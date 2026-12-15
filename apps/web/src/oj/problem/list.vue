@@ -26,7 +26,7 @@ import ProblemStatus from './components/ProblemStatus.vue'
 import ProblemTypeTag from './components/ProblemTypeTag.vue'
 import ProgressRow from './components/ProgressRow.vue'
 import TagNav from './components/TagNav.vue'
-import { PROBLEM_TYPE_HINT, PROBLEM_TYPE_LABEL, problemTypes } from './utils/problemType'
+import { PROBLEM_TYPE_HINT, PROBLEM_TYPE_ICON, PROBLEM_TYPE_LABEL, problemTypes } from './utils/problemType'
 
 /**
  * 题目列表（设计稿「题目列表重设计」定稿 B + 改版）：左栏知识点和自己的进度，
@@ -216,7 +216,6 @@ const menuVars = computed(() => ({
   '--menu-text': theme.value.textColor1,
   '--menu-hint': theme.value.textColor3,
   '--menu-hover': theme.value.hoverColor,
-  '--menu-on': tone('success').background,
   '--menu-check': theme.value.successColor,
   '--menu-sep': theme.value.dividerColor,
 }))
@@ -444,14 +443,15 @@ const gridColumns = computed(() => (showStatus.value ? '40px 72px minmax(0, 1fr)
                 <Icon icon="ph:caret-down-bold" :width="12" />
               </button>
             </template>
+            <!-- 普通菜单：图标 · 名字 · 题数 · 勾。彩色标签留给列表里的题目行，菜单里五种颜色五种样式摆一起太花 -->
             <div class="type-menu" :style="menuVars">
               <button :class="{ on: !query.type }" @click="pickType('')">
-                <span class="check"><Icon v-if="!query.type" icon="ph:check-bold" /></span>
+                <Icon class="ico" icon="ph:squares-four-bold" :width="15" />
                 <span class="label">全部类型</span>
                 <span v-if="typeCounts.all !== undefined" class="n">{{ typeCounts.all }}</span>
+                <span class="check"><Icon v-if="!query.type" icon="ph:check-bold" :width="14" /></span>
               </button>
               <div class="sep" role="separator"></div>
-              <!-- 一行一项：标签本身就说明了是什么题，那句解释放进悬停提示，不占地方 -->
               <button
                 v-for="kind in TYPES"
                 :key="kind"
@@ -460,9 +460,10 @@ const gridColumns = computed(() => (showStatus.value ? '40px 72px minmax(0, 1fr)
                 :title="typeEmpty(kind) ? '这里没有这类题' : PROBLEM_TYPE_HINT[kind]"
                 @click="pickType(kind)"
               >
-                <span class="check"><Icon v-if="query.type === kind" icon="ph:check-bold" /></span>
-                <ProblemTypeTag :kind="kind" />
+                <Icon class="ico" :icon="PROBLEM_TYPE_ICON[kind]" :width="15" />
+                <span class="label">{{ PROBLEM_TYPE_LABEL[kind] }}</span>
                 <span v-if="typeCounts[kind] !== undefined" class="n">{{ typeCounts[kind] }}</span>
+                <span class="check"><Icon v-if="query.type === kind" icon="ph:check-bold" :width="14" /></span>
               </button>
             </div>
           </n-popover>
@@ -859,7 +860,7 @@ const gridColumns = computed(() => (showStatus.value ? '40px 72px minmax(0, 1fr)
 }
 
 .type-menu {
-  min-width: 168px;
+  min-width: 184px;
   box-sizing: border-box;
   padding: 4px;
   border-radius: 6px;
@@ -871,14 +872,15 @@ const gridColumns = computed(() => (showStatus.value ? '40px 72px minmax(0, 1fr)
   width: 100%;
   box-sizing: border-box;
   height: 34px;
-  padding: 0 10px 0 8px;
+  padding: 0 8px 0 10px;
   border: 0;
   border-radius: 4px;
   background: transparent;
   font: inherit;
+  font-size: 13px;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   cursor: pointer;
   color: var(--menu-text);
 }
@@ -887,14 +889,39 @@ const gridColumns = computed(() => (showStatus.value ? '40px 72px minmax(0, 1fr)
   background: var(--menu-hover);
 }
 
-/* 没有这类题：整项淡下去（标签自己的颜色也一起），不能点 */
+/* 没有这类题：整项淡下去，不能点 */
 .type-menu button:disabled {
   cursor: not-allowed;
-  opacity: 0.45;
+  opacity: 0.4;
 }
 
+.type-menu .ico {
+  flex: none;
+  color: var(--menu-hint);
+}
+
+/* 选中：字和图标变主题绿、右边打勾，不再整行铺底色 */
 .type-menu button.on {
-  background: var(--menu-on);
+  color: var(--menu-check);
+  font-weight: 600;
+}
+
+.type-menu button.on .ico {
+  color: var(--menu-check);
+}
+
+.type-menu .label {
+  white-space: nowrap;
+}
+
+/* 题数靠右、等宽数字，一列对齐 */
+.type-menu .n {
+  margin-left: auto;
+  padding-left: 16px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--menu-hint);
+  font-variant-numeric: tabular-nums;
 }
 
 .type-menu .check {
@@ -904,22 +931,9 @@ const gridColumns = computed(() => (showStatus.value ? '40px 72px minmax(0, 1fr)
   color: var(--menu-check);
 }
 
-.type-menu .label {
-  font-size: 13px;
-}
-
-/* 题数靠右、等宽数字，一列对齐 */
-.type-menu .n {
-  margin-left: auto;
-  padding-left: 16px;
-  font-size: 12px;
-  color: var(--menu-hint);
-  font-variant-numeric: tabular-nums;
-}
-
 .type-menu .sep {
   height: 1px;
-  margin: 4px 8px;
+  margin: 4px 6px;
   background: var(--menu-sep);
 }
 
