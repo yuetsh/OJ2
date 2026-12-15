@@ -75,14 +75,32 @@ export function diffFix(original: string, code: string, language: string): FixDi
     return { changed: Math.max(n, m), changedLines: b.map((line) => line.at), deletedBefore: [] }
   }
 
-  // lcs[i][j] = a[i..] 和 b[j..] 的最长公共子序列长度，拍平成一维
+  // lcs[i][j] = a[..i) 和 b[..j) 的最长公共子序列长度，拍平成一维。
+  // 从**后往前**对齐：能对上的行优先对后面的。C 里学生在块尾加一段 `if (…) { … }`，加的那段以 `}` 结尾、
+  // 后面紧跟原来的 `}` —— 从前往后对会先对上加的那个 `}`，蓝条标到后面那个 `}` 上，看着像改错了地方
   const width = m + 1
   const lcs = new Uint32Array((n + 1) * width)
-  for (let i = n - 1; i >= 0; i--) {
-    for (let j = m - 1; j >= 0; j--) {
-      lcs[i * width + j] = a[i]!.text === b[j]!.text ? lcs[(i + 1) * width + j + 1]! + 1 : Math.max(lcs[(i + 1) * width + j]!, lcs[i * width + j + 1]!)
+  for (let i = 1; i <= n; i++) {
+    for (let j = 1; j <= m; j++) {
+      lcs[i * width + j] = a[i - 1]!.text === b[j - 1]!.text ? lcs[(i - 1) * width + j - 1]! + 1 : Math.max(lcs[(i - 1) * width + j]!, lcs[i * width + j - 1]!)
     }
   }
+  /** 对齐结果，从前往后：'=' 对上、'+' 学生加的（带行号）、'-' 原始代码删掉的 */
+  const ops: ({ op: '=' | '+'; at: number } | { op: '-' })[] = []
+  for (let i = n, j = m; i > 0 || j > 0;) {
+    if (i > 0 && j > 0 && a[i - 1]!.text === b[j - 1]!.text) {
+      ops.push({ op: '=', at: b[j - 1]!.at })
+      i--
+      j--
+    } else if (j > 0 && (i === 0 || lcs[i * width + j - 1]! >= lcs[(i - 1) * width + j]!)) {
+      ops.push({ op: '+', at: b[j - 1]!.at })
+      j--
+    } else {
+      ops.push({ op: '-' })
+      i--
+    }
+  }
+  ops.reverse()
 
   let changed = 0
   const changedLines: number[] = []
@@ -99,20 +117,10 @@ export function diffFix(original: string, code: string, language: string): FixDi
     added = []
   }
 
-  let i = 0
-  let j = 0
-  while (i < n || j < m) {
-    if (i < n && j < m && a[i]!.text === b[j]!.text) {
-      flush(b[j]!.at)
-      i++
-      j++
-    } else if (j < m && (i >= n || lcs[i * width + j + 1]! >= lcs[(i + 1) * width + j]!)) {
-      added.push(b[j]!.at)
-      j++
-    } else {
-      removed++
-      i++
-    }
+  for (const step of ops) {
+    if (step.op === '=') flush(step.at)
+    else if (step.op === '+') added.push(step.at)
+    else removed++
   }
   flush(codeLineCount)
 
