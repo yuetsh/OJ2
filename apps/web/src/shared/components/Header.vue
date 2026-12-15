@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { displayName } from '@oj2/contract'
 import { Icon } from '@iconify/vue'
-import { NSwitch, useThemeVars } from 'naive-ui'
+import { useThemeVars } from 'naive-ui'
 import { RouterLink } from 'vue-router'
 import { useBreakpoints } from 'shared/composables/breakpoints'
-import { useDarkTransition } from 'shared/composables/darkTransition'
+import { SCHEME_OPTIONS, useDarkTransition } from 'shared/composables/darkTransition'
+import ColorSchemeButton from './ColorSchemeButton.vue'
 import { useInstallApp } from 'shared/composables/installApp'
 import { useAuthModalStore } from 'shared/store/authModal'
 import { useCollabStore } from 'shared/store/collab'
@@ -21,7 +22,7 @@ const route = useRoute()
 const router = useRouter()
 
 const { isMobile, isDesktop } = useBreakpoints()
-const { isDark, toggleDark } = useDarkTransition()
+const { isDark, scheme, setScheme } = useDarkTransition()
 const theme = useThemeVars()
 const dialog = useDialog()
 const { way: installWay, install } = useInstallApp()
@@ -165,31 +166,33 @@ function handleNavSelect(key: string) {
 const adminPath = computed(() => (userStore.isSuperAdmin ? '/admin' : '/admin/problem/list'))
 
 /**
- * 暗色开关放进个人菜单：顶栏右边留给老师的课堂工具。整行可点，开关只是显示状态
- * （pointer-events 关掉，免得点在开关上切两次）。
+ * 外观放进个人菜单：顶栏右边留给老师的课堂工具。一行小标题「外观」，下面三块并排：
+ * 浅色 / 深色 / 跟随系统，图标在上、字在下，选中的那块浮起来（白底 + 主色）。
+ * 点了菜单不关，切过去马上看得到效果，也看得到选中的是哪块。
+ * 「跟随系统」那块在系统是暗色时小字写「现在是深色」，免得选了以后不知道为什么是黑的。
  */
 function renderThemeRow() {
-  return h(
-    'div',
-    {
-      class: 'theme-row',
-      role: 'switch',
-      'aria-checked': isDark.value,
-      tabindex: 0,
-      onClick: toggleDark,
-      onKeydown: (event: KeyboardEvent) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault()
-          ;(event.currentTarget as HTMLElement).click()
-        }
-      },
-    },
-    [
-      h(Icon, { icon: 'ph:moon', width: 18 }),
-      h('span', { class: 'theme-label' }, '暗色'),
-      h(NSwitch, { value: isDark.value, size: 'small', style: 'pointer-events: none' }),
-    ],
-  )
+  return h('div', { class: 'scheme-block' }, [
+    h('div', { class: 'scheme-title' }, '外观'),
+    h(
+      'div',
+      { class: 'scheme-tiles', role: 'radiogroup', 'aria-label': '外观' },
+      SCHEME_OPTIONS.map((option) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            class: ['scheme-tile', { active: scheme.value === option.key }],
+            role: 'radio',
+            'aria-checked': scheme.value === option.key,
+            onClick: (event: MouseEvent) => setScheme(option.key, event),
+          },
+          [h(Icon, { icon: option.icon, width: 20 }), h('span', { class: 'scheme-label' }, option.label)],
+        ),
+      ),
+    ),
+    scheme.value === 'auto' ? h('div', { class: 'scheme-note' }, `系统现在是${isDark.value ? '深色' : '浅色'}`) : null,
+  ])
 }
 
 /**
@@ -308,12 +311,8 @@ const options = computed<Array<DropdownOption | DropdownDividerOption>>(() => {
         <template v-else>
           <n-button secondary type="primary" @click="authStore.openLoginModal()"> 登录 </n-button>
           <n-button tertiary v-if="configStore.config?.allowRegister" @click="authStore.openSignupModal()"> 注册 </n-button>
-          <!-- 没登录就没有个人菜单，暗色开关只能留在顶栏 -->
-          <n-button quaternary circle :title="isDark ? '切换到亮色' : '切换到暗色'" :aria-label="isDark ? '切换到亮色' : '切换到暗色'" @click="toggleDark">
-            <template #icon>
-              <Icon :icon="isDark ? 'ph:sun' : 'ph:moon'" />
-            </template>
-          </n-button>
+          <!-- 没登录就没有个人菜单，外观只能留在顶栏 -->
+          <ColorSchemeButton />
         </template>
       </template>
       <!-- 放在最末尾：出现、消失时左边的东西都不挪 -->
@@ -445,29 +444,78 @@ const options = computed<Array<DropdownOption | DropdownDividerOption>>(() => {
      字色、悬停底色要自己取 dropdown 的变量：teleport 出去就不在主题的容器里了，继承到的是
      body 的黑字，暗色下黑字压在深灰底上看不见 -->
 <style>
-.theme-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 40px;
-  margin: 0 4px;
-  padding: 0 10px 0 8px;
-  border-radius: var(--n-border-radius);
+.scheme-block {
+  margin: 2px 4px 4px;
+  padding: 6px 8px 4px;
   color: var(--n-option-text-color);
+}
+
+.scheme-title {
+  margin-bottom: 8px;
+  font-size: 13px;
+  opacity: 0.6;
+}
+
+/* 三块放在一条浅灰的槽里，选中的那块浮起来 */
+.scheme-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(64px, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background-color: rgba(128, 128, 128, 0.12);
+}
+
+.scheme-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 4px 6px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: inherit;
+  font: inherit;
   cursor: pointer;
+  opacity: 0.75;
+  transition:
+    background-color 0.15s,
+    opacity 0.15s;
 }
 
-.theme-row:hover {
-  color: var(--n-option-text-color-hover);
-  background-color: var(--n-option-color-hover);
+.scheme-tile:hover {
+  opacity: 1;
+  background-color: rgba(128, 128, 128, 0.12);
 }
 
-.theme-row > svg {
-  color: var(--n-prefix-color);
+.scheme-tile:focus-visible {
+  outline: 2px solid var(--oj-link);
+  outline-offset: 1px;
 }
 
-.theme-row .theme-label {
-  flex: 1 1 0;
-  font-size: 15px;
+.scheme-tile.active {
+  opacity: 1;
+  color: var(--oj-link);
+  background-color: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+html.dark .scheme-tile.active {
+  background-color: rgba(255, 255, 255, 0.14);
+  box-shadow: none;
+}
+
+.scheme-label {
+  font-size: 13px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.scheme-note {
+  margin-top: 6px;
+  font-size: 12px;
+  text-align: center;
+  opacity: 0.55;
 }
 </style>

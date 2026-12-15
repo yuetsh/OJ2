@@ -5,18 +5,17 @@ import { Icon } from '@iconify/vue'
 import { RouterLink } from 'vue-router'
 import { useBackClose } from 'shared/composables/backClose'
 import { useBreakpoints } from 'shared/composables/breakpoints'
-import { useDarkTransition } from 'shared/composables/darkTransition'
 import { STORAGE_KEY } from 'utils/constants'
 import storage from 'utils/storage'
 import { useUserStore } from '../store/user'
 import HelpButton from '../components/HelpButton.vue'
+import ColorSchemeButton from '../components/ColorSchemeButton.vue'
 import type { MenuOption } from 'naive-ui'
 
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
 const { isMobile } = useBreakpoints()
-const { isDark, toggleDark } = useDarkTransition()
 
 /**
  * 菜单的唯一一张表。`role` 必须和 routes.ts 里对应路由的 meta 对齐：
@@ -301,11 +300,7 @@ onMounted(async () => {
             <template #icon><Icon icon="ph:arrow-square-out" /></template>
             回到前台
           </n-button>
-          <n-button quaternary circle size="small" @click="toggleDark" title="切换明暗">
-            <template #icon>
-              <Icon :icon="isDark ? 'ph:sun' : 'ph:moon'" />
-            </template>
-          </n-button>
+          <ColorSchemeButton size="small" />
           <n-dropdown v-if="userStore.user" :options="userOptions" trigger="click" @select="onUserSelect">
             <n-button quaternary size="small">
               <template #icon><Icon icon="ph:user-circle" /></template>
