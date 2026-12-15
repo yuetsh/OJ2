@@ -34,6 +34,7 @@ const buttonState = computed(() =>
     isJudging: submissionStore.judging || submissionStore.pending,
     isCooldown: submissionStore.isCooldown,
     overChanged: !!fixState.value?.over,
+    unchanged: fixState.value?.changed === 0,
   }),
 )
 
