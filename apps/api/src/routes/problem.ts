@@ -24,6 +24,7 @@ import { buildProblemProgress, problemStates, allProblemUserCounts, problemUserC
 import { asFilterValue, queryInteger } from './helpers'
 import { countFailedSubmissions } from '../services/hint-level'
 import { asRecord } from '../util'
+import { problemListColumns, type ProblemListRow } from '../services/problem-list'
 import { sampleUser } from '../services/users'
 
 export const problemRoutes = new Hono<AppEnv>()
@@ -81,17 +82,7 @@ function lessonFlowchartFilter(raw: string | undefined) {
 type ProblemStates = Awaited<ReturnType<typeof problemStates>> | null
 type UserCounts = Awaited<ReturnType<typeof problemUserCounts>>
 
-function listItem(
-  row: {
-    problem: typeof schema.problem.$inferSelect
-    user: typeof schema.user.$inferSelect
-    realName: string | null
-  },
-  tags: Map<number, string[]>,
-  statuses: Record<string, unknown>,
-  states: ProblemStates,
-  counts: UserCounts,
-) {
+function listItem(row: ProblemListRow, tags: Map<number, string[]>, statuses: Record<string, unknown>, states: ProblemStates, counts: UserCounts) {
   const status = asRecord(statuses[String(row.problem.id)]).status
   const id = row.problem.id
   return {
@@ -106,7 +97,7 @@ function listItem(
     contestId: row.problem.contestId,
     allowFlowchart: row.problem.allowFlowchart,
     showFlowchart: row.problem.showFlowchart,
-    hasAstRules: row.problem.astRules !== null,
+    hasAstRules: row.problem.hasAstRules,
     isSql: isSqlProblem(row.problem),
     isFix: row.problem.fixMaxLines !== null,
     // 流程图评到 A / S 也打勾：problemStates 已经把它算进 solved
@@ -170,24 +161,22 @@ route('GET /problems', optionalAuth, async (c, ok) => {
     : sort === 'create_time'
       ? [asc(schema.problem.createTime)]
       : [desc(schema.problem.createTime)]
-  const [totalRow] = await db
-    .select({ value: countDistinct(schema.problem.id) })
-    .from(schema.problem)
-    .innerJoin(schema.user, eq(schema.problem.createdById, schema.user.id))
-    .where(where)
-  const rows = await db
-    .select({
-      problem: schema.problem,
-      user: schema.user,
-      realName: schema.userProfile.realName,
-    })
-    .from(schema.problem)
-    .innerJoin(schema.user, eq(schema.problem.createdById, schema.user.id))
-    .leftJoin(schema.userProfile, eq(schema.userProfile.userId, schema.user.id))
-    .where(where)
-    .orderBy(...order)
-    .limit(limit)
-    .offset(offset)
+  const [[totalRow], rows] = await Promise.all([
+    db
+      .select({ value: countDistinct(schema.problem.id) })
+      .from(schema.problem)
+      .innerJoin(schema.user, eq(schema.problem.createdById, schema.user.id))
+      .where(where),
+    db
+      .select(problemListColumns)
+      .from(schema.problem)
+      .innerJoin(schema.user, eq(schema.problem.createdById, schema.user.id))
+      .leftJoin(schema.userProfile, eq(schema.userProfile.userId, schema.user.id))
+      .where(where)
+      .orderBy(...order)
+      .limit(limit)
+      .offset(offset),
+  ])
   const ids = rows.map((row) => row.problem.id)
   const [tags, statuses, counts] = await Promise.all([getProblemTags(ids), getProblemStatuses(user?.id), allCounts ?? problemUserCounts(ids)])
   return ok({
@@ -356,11 +345,7 @@ route('GET /problems/:displayId/similar', optionalAuth, async (c, ok) => {
   const difficultyGap = sql`abs(${difficultyRank} - ${sql.raw(String(rankOf(target.difficulty)))})`
   const sharedTags = count(schema.problemTags.problemtagId)
   const rows = await db
-    .select({
-      problem: schema.problem,
-      user: schema.user,
-      realName: schema.userProfile.realName,
-    })
+    .select(problemListColumns)
     .from(schema.problem)
     .innerJoin(schema.user, eq(schema.problem.createdById, schema.user.id))
     .leftJoin(schema.userProfile, eq(schema.userProfile.userId, schema.user.id))

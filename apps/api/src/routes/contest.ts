@@ -25,6 +25,7 @@ import { countAttempt, lockoutRemaining, type AttemptRule } from '../services/th
 import { asRecord } from '../util'
 import { publicTemplates } from '../judge/template'
 import { queryInteger } from './helpers'
+import { problemListColumns } from '../services/problem-list'
 import { sampleUser } from '../services/users'
 
 export const contestRoutes = new Hono<ContestEnv>()
@@ -240,11 +241,7 @@ async function contestProblemTags(problemIds: number[]) {
 route('GET /contests/:id/problems', optionalAuth, requireContestAccess('problems'), async (c, ok) => {
   const contest = c.get('contest')!
   const rows = await db
-    .select({
-      problem: schema.problem,
-      user: schema.user,
-      realName: schema.userProfile.realName,
-    })
+    .select(problemListColumns)
     .from(schema.problem)
     .innerJoin(schema.user, eq(schema.problem.createdById, schema.user.id))
     .leftJoin(schema.userProfile, eq(schema.userProfile.userId, schema.user.id))
@@ -269,7 +266,7 @@ route('GET /contests/:id/problems', optionalAuth, requireContestAccess('problems
           contestId: contest.id,
           allowFlowchart: problem.allowFlowchart,
           showFlowchart: problem.showFlowchart,
-          hasAstRules: problem.astRules !== null,
+          hasAstRules: problem.hasAstRules,
           isSql: isSqlProblem(problem),
           isFix: problem.fixMaxLines !== null,
           myStatus: myStatusOf(statuses, problem.id),
