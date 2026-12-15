@@ -9,7 +9,7 @@ export const PROBLEM_TYPE_LABEL: Record<ProblemTypeFilter, string> = {
   fix: '改错',
 }
 
-/** 「全部类型」下拉里每项下面那句话 */
+/** 「全部类型」下拉里每项的悬停提示 */
 export const PROBLEM_TYPE_HINT: Record<ProblemTypeFilter, string> = {
   sql: '写 SQL 语句查数据库',
   reference: '题目中有流程图，照着写代码',

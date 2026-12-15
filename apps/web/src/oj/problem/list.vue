@@ -218,6 +218,7 @@ const menuVars = computed(() => ({
   '--menu-hover': theme.value.hoverColor,
   '--menu-on': tone('success').background,
   '--menu-check': theme.value.successColor,
+  '--menu-sep': theme.value.dividerColor,
 }))
 // 下拉里每类后面的题数：一共三十几道，第一次打开时数一下就行
 // 下拉里每类后面的题数，跟着左栏的知识点和其它筛选走（类型本身除外）：
@@ -446,29 +447,22 @@ const gridColumns = computed(() => (showStatus.value ? '40px 72px minmax(0, 1fr)
             <div class="type-menu" :style="menuVars">
               <button :class="{ on: !query.type }" @click="pickType('')">
                 <span class="check"><Icon v-if="!query.type" icon="ph:check-bold" /></span>
-                <span class="body">
-                  <span class="label-line">
-                    <span class="label">全部类型</span>
-                    <span v-if="typeCounts.all !== undefined" class="n">{{ typeCounts.all }} 道</span>
-                  </span>
-                </span>
+                <span class="label">全部类型</span>
+                <span v-if="typeCounts.all !== undefined" class="n">{{ typeCounts.all }}</span>
               </button>
+              <div class="sep" role="separator"></div>
+              <!-- 一行一项：标签本身就说明了是什么题，那句解释放进悬停提示，不占地方 -->
               <button
                 v-for="kind in TYPES"
                 :key="kind"
                 :class="{ on: query.type === kind }"
                 :disabled="typeEmpty(kind)"
-                :title="typeEmpty(kind) ? '这里没有这类题' : undefined"
+                :title="typeEmpty(kind) ? '这里没有这类题' : PROBLEM_TYPE_HINT[kind]"
                 @click="pickType(kind)"
               >
                 <span class="check"><Icon v-if="query.type === kind" icon="ph:check-bold" /></span>
-                <span class="body">
-                  <span class="label-line">
-                    <ProblemTypeTag :kind="kind" />
-                    <span v-if="typeCounts[kind] !== undefined" class="n">{{ typeCounts[kind] }} 道</span>
-                  </span>
-                  <span class="hint">{{ PROBLEM_TYPE_HINT[kind] }}</span>
-                </span>
+                <ProblemTypeTag :kind="kind" />
+                <span v-if="typeCounts[kind] !== undefined" class="n">{{ typeCounts[kind] }}</span>
               </button>
             </div>
           </n-popover>
@@ -865,9 +859,9 @@ const gridColumns = computed(() => (showStatus.value ? '40px 72px minmax(0, 1fr)
 }
 
 .type-menu {
-  width: 300px;
+  min-width: 168px;
   box-sizing: border-box;
-  padding: 4px 0;
+  padding: 4px;
   border-radius: 6px;
   background: var(--menu-bg);
   box-shadow: var(--menu-shadow);
@@ -876,13 +870,14 @@ const gridColumns = computed(() => (showStatus.value ? '40px 72px minmax(0, 1fr)
 .type-menu button {
   width: 100%;
   box-sizing: border-box;
-  padding: 8px 12px;
+  height: 34px;
+  padding: 0 10px 0 8px;
   border: 0;
+  border-radius: 4px;
   background: transparent;
   font: inherit;
-  text-align: left;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 8px;
   cursor: pointer;
   color: var(--menu-text);
@@ -905,41 +900,27 @@ const gridColumns = computed(() => (showStatus.value ? '40px 72px minmax(0, 1fr)
 .type-menu .check {
   width: 14px;
   flex: none;
-  padding-top: 2px;
+  display: flex;
   color: var(--menu-check);
-}
-
-.type-menu .body {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-}
-
-.type-menu .label-line {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.type-menu .n {
-  font-size: 12px;
-  color: var(--menu-hint);
-  font-variant-numeric: tabular-nums;
 }
 
 .type-menu .label {
   font-size: 13px;
 }
 
-.type-menu .hint {
+/* 题数靠右、等宽数字，一列对齐 */
+.type-menu .n {
+  margin-left: auto;
+  padding-left: 16px;
   font-size: 12px;
-  line-height: 17px;
   color: var(--menu-hint);
-  white-space: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.type-menu .sep {
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--menu-sep);
 }
 
 .vsep {
