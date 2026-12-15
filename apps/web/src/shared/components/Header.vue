@@ -305,7 +305,7 @@ const options = computed<Array<DropdownOption | DropdownDividerOption>>(() => {
         <n-button>菜单</n-button>
       </n-dropdown>
       <template v-if="userStore.isFinished">
-        <n-dropdown v-if="userStore.isAuthed" :options="options" size="large">
+        <n-dropdown v-if="userStore.isAuthed" :options="options" size="large" placement="bottom-end">
           <n-button class="name" :title="userStore.user!.username">
             <span class="name-text">{{ displayName(userStore.user!.username) }}</span>
             <Icon icon="ph:caret-down-bold" :width="11" class="caret" />
