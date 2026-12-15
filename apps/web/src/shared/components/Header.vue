@@ -166,14 +166,16 @@ function handleNavSelect(key: string) {
 const adminPath = computed(() => (userStore.isSuperAdmin ? '/admin' : '/admin/problem/list'))
 
 /**
- * 外观放进个人菜单：顶栏右边留给老师的课堂工具。一行小标题「外观」，下面三块并排：
- * 浅色 / 深色 / 跟随系统，图标在上、字在下，选中的那块浮起来（白底 + 主色）。
+ * 外观放进个人菜单：顶栏右边留给老师的课堂工具。一行「外观」，右边写着当前选的是哪种；
+ * 下面三块只放图标（浅色 / 深色 / 跟随系统），选中的那块浮起来（白底 + 主色），名字在悬停提示里。
+ * 三块不带字是为了不撑宽菜单：带字时「跟随系统」那块把整个菜单撑到两倍宽，
+ * 这一块的宽度只跟着菜单其他项走（样式里的 width: 0 + min-width: 100%）。
  * 点了菜单不关，切过去马上看得到效果，也看得到选中的是哪块。
- * 「跟随系统」那块在系统是暗色时小字写「现在是深色」，免得选了以后不知道为什么是黑的。
  */
 function renderThemeRow() {
+  const current = SCHEME_OPTIONS.find((it) => it.key === scheme.value) ?? SCHEME_OPTIONS[2]!
   return h('div', { class: 'scheme-block' }, [
-    h('div', { class: 'scheme-title' }, '外观'),
+    h('div', { class: 'scheme-title' }, [h('span', null, '外观'), h('span', { class: 'scheme-current' }, current.label)]),
     h(
       'div',
       { class: 'scheme-tiles', role: 'radiogroup', 'aria-label': '外观' },
@@ -185,13 +187,14 @@ function renderThemeRow() {
             class: ['scheme-tile', { active: scheme.value === option.key }],
             role: 'radio',
             'aria-checked': scheme.value === option.key,
+            'aria-label': option.label,
+            title: option.label,
             onClick: (event: MouseEvent) => setScheme(option.key, event),
           },
-          [h(Icon, { icon: option.icon, width: 20 }), h('span', { class: 'scheme-label' }, option.label)],
+          [h(Icon, { icon: option.icon, width: 18 })],
         ),
       ),
     ),
-    scheme.value === 'auto' ? h('div', { class: 'scheme-note' }, `系统现在是${isDark.value ? '深色' : '浅色'}`) : null,
   ])
 }
 
@@ -440,40 +443,55 @@ const options = computed<Array<DropdownOption | DropdownDividerOption>>(() => {
 }
 </style>
 
-<!-- 暗色开关那一行是 render 出来挂在 dropdown 里的（teleport 到 body），scoped 够不着。
+<!-- 外观那一块是 render 出来挂在 dropdown 里的（teleport 到 body），scoped 够不着。
      字色、悬停底色要自己取 dropdown 的变量：teleport 出去就不在主题的容器里了，继承到的是
      body 的黑字，暗色下黑字压在深灰底上看不见 -->
 <style>
+/* 宽度只跟着菜单走，自己不往外撑：算菜单该多宽时它算 0，排版时再铺满（减去左右各 4px 外边距） */
 .scheme-block {
+  box-sizing: border-box;
+  width: 0;
+  min-width: calc(100% - 8px);
   margin: 2px 4px 4px;
   padding: 6px 8px 4px;
   color: var(--n-option-text-color);
 }
 
 .scheme-title {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
   margin-bottom: 8px;
   font-size: 13px;
+  white-space: nowrap;
+}
+
+.scheme-title > :first-child {
   opacity: 0.6;
+}
+
+.scheme-current {
+  color: var(--oj-link);
 }
 
 /* 三块放在一条浅灰的槽里，选中的那块浮起来 */
 .scheme-tiles {
   display: grid;
-  grid-template-columns: repeat(3, minmax(64px, 1fr));
-  gap: 4px;
-  padding: 4px;
-  border-radius: 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
   background-color: rgba(128, 128, 128, 0.12);
 }
 
 .scheme-tile {
   display: flex;
-  flex-direction: column;
+  justify-content: center;
   align-items: center;
-  gap: 4px;
-  padding: 8px 4px 6px;
+  height: 30px;
+  padding: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: 6px;
   background: none;
   color: inherit;
   font: inherit;
@@ -504,18 +522,5 @@ const options = computed<Array<DropdownOption | DropdownDividerOption>>(() => {
 html.dark .scheme-tile.active {
   background-color: rgba(255, 255, 255, 0.14);
   box-shadow: none;
-}
-
-.scheme-label {
-  font-size: 13px;
-  line-height: 1.2;
-  white-space: nowrap;
-}
-
-.scheme-note {
-  margin-top: 6px;
-  font-size: 12px;
-  text-align: center;
-  opacity: 0.55;
 }
 </style>
