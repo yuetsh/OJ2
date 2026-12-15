@@ -67,6 +67,34 @@ function studentSubmissions(where: SQL[]) {
   `
 }
 
+/**
+ * 只算人题对用的瘦版：没有 id / language / rn，也就用不上 `studentSubmissions` 的「第一次交」序号。
+ *
+ * 全站逐题聚合慢的不是聚合，是那两列 —— 带着它们只能把整张提交表（含代码）顺序扫一遍、
+ * 再按人题对外排序落盘。只剩这几列就走 `submission_public_metrics_idx` 的 Index Only Scan，
+ * 它本来就按 (user_id, problem_id) 排好，开窗和分组都不用再排。快照实测卡点列表
+ * 530ms → 225ms。
+ *
+ * 「第一次交就对」改成「第一次做对的时刻 = 第一次交的时刻」：同一人同一题两条提交时刻
+ * 相同（微秒级）才会和按 (create_time, id) 取第一条有出入，快照里一对都没有，逐行比对结果一致。
+ */
+function studentPairSubmissions(where: SQL[]) {
+  return sql`
+    select s.user_id, s.problem_id, s.create_time,
+      min(s.create_time) filter (where s.result in (${ACCEPTED}))
+        over (partition by s.user_id, s.problem_id) as ac_at
+    from ${schema.submission} s
+    join ${schema.user} u on u.id = s.user_id
+    where s.contest_id is null
+      and s.result not in (${NOT_COUNTED})
+      and u.admin_type in (${STUDENTS})
+      ${sql.join(
+        where.map((condition) => sql`and ${condition}`),
+        sql` `,
+      )}
+  `
+}
+
 /** 班级精确匹配（NO_CLASS 是没填班级的学生，上面已经只圈学生）、时间段只留「在这段时间里交过」的人题对（第一次交在不在段里由 having 再卡） */
 function scope(className: string | undefined, start: string | null, problemId?: number) {
   const where: SQL[] = []
@@ -107,10 +135,10 @@ route('GET /admin/problem-analytics/stuck', requireTeacher, async (c, ok) => {
     solved: number
     solved_tries: number
   }>(sql`
-    with s as (${studentSubmissions(scope(className, start))}),
+    with s as (${studentPairSubmissions(scope(className, start))}),
     pairs as (
       select problem_id,
-        bool_or(rn = 1 and result in (${ACCEPTED})) as first_try,
+        min(create_time) as first_at,
         min(ac_at) as ac_at,
         count(*) filter (where ac_at is null or create_time <= ac_at) as tries
       from s
@@ -119,7 +147,7 @@ route('GET /admin/problem-analytics/stuck', requireTeacher, async (c, ok) => {
     )
     select p.id, p._id as display_id, p.title,
       count(*)::int as users,
-      count(*) filter (where first_try)::int as first_try,
+      count(*) filter (where ac_at = first_at)::int as first_try,
       count(*) filter (where ac_at is not null)::int as solved,
       coalesce(sum(tries) filter (where ac_at is not null), 0)::int as solved_tries
     from pairs
@@ -261,18 +289,27 @@ route('GET /admin/problem-analytics/grades', requireTeacher, async (c, ok) => {
       users: number
       first_try: number
     }>(sql`
-      with s as (${studentSubmissions([sql`u.class_name ~ '^[0-9]{3,}$'`])}),
-      starts as (select user_id, min(create_time) as started_at from s group by user_id),
-      pairs as (
-        select problem_id, left(min(class_name), 2) as grade,
-          floor(extract(epoch from min(create_time) - min(started_at)) / 86400)::int as days,
-          bool_or(rn = 1 and result in (${ACCEPTED})) as first_try
-        from s join starts using (user_id)
-        group by user_id, problem_id
+      -- 先在覆盖索引上把人题对聚合出来、开窗取每人的起点，最后才 join user 圈学生：
+      -- 原来先 join 再开窗，整张提交表连代码一起扫、6 万对外排序落盘，快照 790ms → 220ms。
+      -- 「一次就对」的判法见 studentPairSubmissions
+      with pairs as (
+        select s.user_id, s.problem_id, min(s.create_time) as first_at,
+          min(s.create_time) filter (where s.result in (${ACCEPTED})) as ac_at
+        from ${schema.submission} s
+        where s.contest_id is null and s.result not in (${NOT_COUNTED})
+        group by s.user_id, s.problem_id
+      ),
+      timed as (
+        select user_id, problem_id, first_at, ac_at, min(first_at) over (partition by user_id) as started_at
+        from pairs
       )
-      select problem_id, grade, days, count(*)::int as users,
-        count(*) filter (where first_try)::int as first_try
-      from pairs group by 1, 2, 3
+      select timed.problem_id, left(u.class_name, 2) as grade,
+        floor(extract(epoch from first_at - started_at) / 86400)::int as days,
+        count(*)::int as users,
+        count(*) filter (where ac_at = first_at)::int as first_try
+      from timed join ${schema.user} u on u.id = timed.user_id
+      where u.admin_type in (${STUDENTS}) and u.class_name ~ '^[0-9]{3,}$'
+      group by 1, 2, 3
     `),
     // 每届学了多久：一半人开始做题到现在的天数（几个提前注册的人拉不动它）
     db.execute<{ grade: string; days: number }>(sql`

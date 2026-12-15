@@ -732,6 +732,8 @@ export const submission = pgTable(
      * 有了它这些查询走 Index Only Scan，只读 6MB。快照实测：
      * 教师统计全站 186ms → 49ms（还消掉了 4.2MB 的落盘排序）、活跃榜 108ms → 18ms、
      * AC 趋势 120ms → 41ms，buffers 一律从 18000+ 掉到 2000 以内。
+     * 后台学情分析的卡点列表、年度趋势也靠它（routes/admin/analytics.ts），而且吃它「按
+     * (user_id, problem_id) 排好」这一点：按人题对开窗、分组都不用再排序。
      *
      * 列序按 user_id 打头：三个查询里两个按人分组，能省掉排序。加列要谨慎 ——
      * 多一列就多一份 10 万行的拷贝，而它的价值全在「窄」上。
