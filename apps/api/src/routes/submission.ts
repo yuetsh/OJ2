@@ -20,6 +20,7 @@ import { compileFails, templateForLanguage } from '../judge/run'
 import { JudgeStatus } from '../judge/status'
 import { parseProblemTemplate } from '../judge/template'
 import { judgeQueue } from '../queue'
+import { cached } from '../services/cache'
 import { canAccessContest, contestStatus, findAccessibleContest, requireContestAccess, type ContestEnv } from '../services/contest'
 import { CodeFormatError, formatCode, mergesLines } from '../services/format-code'
 import { getBooleanOption } from '../services/options'
@@ -519,6 +520,15 @@ async function problemsetTitleMap(ids: Array<number | null>) {
   return new Map(rows.map((row) => [row.id, row.title]))
 }
 
+/**
+ * 不带筛选的提交列表总数缓存多久。这个 count 要把 14 万条公开提交的索引数一遍（快照实测
+ * 16ms，随提交数线性涨），而同一页查数据本身只要 1.7ms —— 默认视图九成的库时间花在它上面。
+ * 列表页开着就每 15 秒重拉一次、有没判完的每 3 秒一次（listLive.ts），上课一个班几十个
+ * 标签页一起拉，数的都是同一个数。缓存之后不管多少人开着，5 秒最多数一次；代价是「共 N 条」
+ * 最多晚 5 秒涨上去，列表的行本身照旧是实时的。
+ */
+const UNFILTERED_TOTAL_TTL_MS = 5_000
+
 route('GET /submissions', optionalAuth, async (c, ok) => {
   const limit = queryInteger(c.req.query('limit'), 10, { min: 1, max: 250 })
   const offset = queryInteger(c.req.query('offset'), 0, { min: 0 })
@@ -551,8 +561,11 @@ route('GET /submissions', optionalAuth, async (c, ok) => {
   const where = and(...filters)
   // count 不 join problem：无条件 join 会让计划器把 count 退化成 seq scan
   // （生产快照实测 7.5ms → 78ms）。题号已经解析成 problem_id，也用不着 join。
+  const countRows = () => db.select({ value: count() }).from(schema.submission).where(where)
   const [totalRows, rows, unknownProblems] = await Promise.all([
-    db.select({ value: count() }).from(schema.submission).where(where),
+    // 什么都不筛时数的是全站公开提交，谁来看都一样，短缓存一下（见 UNFILTERED_TOTAL_TTL_MS）。
+    // 筛了班级、人、题的范围小，照旧现数
+    filters.filter(Boolean).length === 1 ? cached('submission-total:public', UNFILTERED_TOTAL_TTL_MS, countRows) : countRows(),
     // 班级和用户名一样是「圈一小撮人」，走同一条圈选路（见 paginateSubmissionRows）
     paginateSubmissionRows(where, limit, offset, Boolean(username || className)),
     displayId ? unknownDisplayIds(displayId, null) : [],

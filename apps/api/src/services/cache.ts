@@ -25,7 +25,10 @@ export function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): P
   if (entries.size > SWEEP_ABOVE) {
     for (const [k, entry] of entries) if (entry.expiresAt <= now) entries.delete(k)
   }
-  const value = load()
+  // 包一层 Promise.resolve：drizzle 的查询构造器是 thenable 不是 Promise，**每 await 一次就
+  // 重新查一次库**。直接把 `() => db.select(...)` 存进来，缓存看着命中、其实回回都在查 ——
+  // 提交列表总数和按拼音搜人的「全部用户名」都这么白缓存过。resolve 一次就成了真 Promise
+  const value = Promise.resolve(load())
   entries.set(key, { value, expiresAt: now + ttlMs })
   value.catch(() => {
     if (entries.get(key)?.value === value) entries.delete(key)
