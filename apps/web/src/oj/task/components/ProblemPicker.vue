@@ -10,7 +10,7 @@ import ProblemTypeTag from 'oj/problem/components/ProblemTypeTag.vue'
 import ProblemBrief from './ProblemBrief.vue'
 
 /**
- * 任务页布置任务的「选题」弹框：左边按知识点分，右边勾题，底下按勾的先后排成这节课的顺序。
+ * 任务页布置任务的「选题」弹框：左边按知识点、主题分（主题接在知识点下面），右边勾题，底下按勾的先后排成这节课的顺序。
  * 只列这节课做得了的题（左栏题数也这样数）：要写代码的只列能用这次作业的语言交的，
  * 要画流程图的只列打开了画流程图的。不用再一个个记题号。
  * 点「布置」直接存，和在输入框里敲题号回车是一回事。
@@ -59,14 +59,19 @@ const loading = ref(false)
 const picked = ref<{ id: string; title?: string }[]>([])
 const pickedIndex = computed(() => new Map(picked.value.map((p, i) => [p.id.toLowerCase(), i])))
 
-const knowledge = computed(() => tags.value.filter((t) => t.category === 'knowledge').sort((a, b) => b.problemCount - a.problemCount))
+function byCategory(category: Tag['category']) {
+  // 必会题单独放在最上面，不在分组里再出现一次
+  return tags.value.filter((t) => t.category === category && t.name !== MUST_DO).sort((a, b) => b.problemCount - a.problemCount)
+}
+const knowledge = computed(() => byCategory('knowledge'))
+const themes = computed(() => byCategory('theme'))
 const mustDo = computed(() => tags.value.find((t) => t.name === MUST_DO) ?? null)
 const allCount = ref(0)
 
 async function loadTags() {
   const list = await getProblemTagList(languageFilter.value, needs.value.draw)
   tags.value = list
-  // 换了语言，原来选的知识点在这个语言下可能一道都没有
+  // 换了语言，原来选的知识点 / 主题在这个语言下可能一道都没有
   if (tag.value && !list.some((t) => t.name === tag.value)) tag.value = ''
 }
 
@@ -110,7 +115,7 @@ watch([languageFilter, () => needs.value.draw], () => {
   loadTags()
   reload()
 })
-// 搜题号多半是记得那道题、不知道它在哪个知识点下，所以搜的是整个题库；点了知识点就不再搜
+// 搜题号多半是记得那道题、不知道它在哪个知识点下，所以搜的是整个题库；点了知识点 / 主题就不再搜
 function pickTag(name: string) {
   keyword.value = ''
   tag.value = name
@@ -196,6 +201,13 @@ const vars = computed(() => ({
           <span>{{ t.name }}</span
           ><span class="count">{{ t.problemCount }}</span>
         </button>
+        <template v-if="themes.length">
+          <div class="tag-head">主题</div>
+          <button v-for="t in themes" :key="t.id" class="tag" :class="{ on: tag === t.name }" @click="pickTag(t.name)">
+            <span>{{ t.name }}</span
+            ><span class="count">{{ t.problemCount }}</span>
+          </button>
+        </template>
       </nav>
 
       <section class="main">
@@ -308,9 +320,9 @@ const vars = computed(() => ({
   height: min(560px, calc(100vh - 260px));
 }
 
-/* ---- 左栏：知识点 ---- */
-/* 全部 + 必会题 + 十几个知识点要整列放下、不出滚动条：36px 一行时差 40px，「总是显示滚动条」
-   的电脑上冒出一根。32px 一行在 1366×768（框高 508px）上是 493px */
+/* ---- 左栏：知识点、主题 ---- */
+/* 32px 一行：全部 + 必会题 + 十几个知识点在 1366×768（框高 508px）上是 493px，正好放下；
+   主题接在知识点下面，往下翻才看得到，左栏会有滚动条 */
 .tags {
   flex: 0 0 168px;
   overflow-y: auto;
