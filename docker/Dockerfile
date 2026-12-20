@@ -84,8 +84,12 @@ RUN cd apps/web && bun run build
 # 后端：编译成不依赖 node_modules 的单二进制。
 # 能这么编是因为 wasm / 原生模块 / 词典都在源码里用 `with { type: "file" }`
 # 内嵌成了资源，详见 apps/api/src/vendor/jieba.ts 的注释。
+#
+# 编译参数只在 apps/api/package.json 的 build 脚本里写一份，这里和 CI 的 prebuilt
+# 都调它。别在这里另写一条 `bun build --compile ...`：以前就是两边各写各的，脚本加了
+# --bytecode 而这里没跟上，服务器现编的和 CI 编的不是同一种产物。
 COPY apps/api apps/api
-RUN bun build --compile --target=bun-linux-x64 apps/api/src/main.ts --outfile /build/oj2-api
+RUN bun run --filter '@oj2/api' build
 
 # ---------------------------------------------------------------- 产物来源
 # 两个来源都归一成同样的布局（/artifacts/oj2-api、/artifacts/web），下面的运行时
@@ -97,7 +101,7 @@ RUN bun build --compile --target=bun-linux-x64 apps/api/src/main.ts --outfile /b
 # BuildKit 只构建进了依赖图的阶段：选 prebuilt 时 builder 和 oven/bun 镜像
 # 完全不参与，选 build 时下面那条 `COPY dist/oj2-api` 不存在也不报错。
 FROM scratch AS artifacts-build
-COPY --from=builder /build/oj2-api /artifacts/oj2-api
+COPY --from=builder /build/dist/oj2-api /artifacts/oj2-api
 COPY --from=builder /build/apps/web/dist /artifacts/web
 
 FROM scratch AS artifacts-prebuilt
