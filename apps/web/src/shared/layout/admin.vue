@@ -69,6 +69,13 @@ const NAV: NavGroup[] = [
       },
       { label: '任务', icon: 'ph:chalkboard-teacher', path: '/admin/task', role: 'teacher' },
       {
+        label: '课件',
+        icon: 'ph:presentation-chart',
+        path: '/admin/courseware',
+        to: '/admin/courseware/list',
+        role: 'teacher',
+      },
+      {
         label: '教程',
         icon: 'ph:book-open',
         path: '/admin/tutorial',

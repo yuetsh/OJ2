@@ -10,6 +10,7 @@ import { authRoutes } from './routes/auth'
 import { accountRoutes } from './routes/account'
 import { contestRoutes } from './routes/contest'
 import { contentRoutes } from './routes/content'
+import { coursewareRoutes } from './routes/courseware'
 import { homeRoutes } from './routes/home'
 import { taskRoutes } from './routes/task'
 import { rankingRoutes } from './routes/ranking'
@@ -52,6 +53,7 @@ app.route('/api', dataAnalysisRoutes)
 app.route('/api', labelingRoutes)
 app.route('/api', modelTrainingRoutes)
 app.route('/api', mascotRoutes)
+app.route('/api', coursewareRoutes)
 app.route('/api/admin', adminRoutes)
 
 // 没有这条的话，打错的接口地址回的是 Hono 默认的纯文本「404 Not Found」，前端 utils/api.ts 读不出

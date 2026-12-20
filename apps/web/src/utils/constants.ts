@@ -160,6 +160,8 @@ export const STORAGE_KEY = {
   LOGIN_CLASS: 'loginClass',
   LOGIN_MODE: 'loginMode',
   RANK_CLASS: 'rankClass',
+  /** 课件目录页上次看的那本教材 */
+  COURSEWARE_BOOK: 'coursewareBook',
 }
 
 export const DIFFICULTY = {

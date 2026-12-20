@@ -169,7 +169,7 @@ COPY --from=artifacts /artifacts/oj2-api /usr/local/bin/oj2-api
 COPY apps/api/src/db/*.sql /usr/local/share/oj2/migrations/
 COPY apps/api/src/db/meta/_journal.json /usr/local/share/oj2/migrations/meta/
 
-# /data 下是要持久化的东西：测试用例、上传的图片、头像。
+# /data 下是要持久化的东西：测试用例、上传的图片、头像、课件（courseware/，不在 public 下，见 config.ts）。
 # 相对路径按 cwd 解析（见 apps/api/src/runtime.ts），所以 workdir 设成 /data；
 # 但下面的路径全写绝对值，不靠这个巧合。
 #
@@ -179,6 +179,7 @@ WORKDIR /data
 ENV TEST_CASE_DIRECTORY=/data/test_case \
     HITOKOTO_DIRECTORY=/data/hitokoto \
     UPLOAD_DIRECTORY=/data/public/upload \
+    COURSEWARE_DIRECTORY=/data/courseware \
     AVATAR_DIRECTORY=/data/public/avatar \
     PORT=3000
 

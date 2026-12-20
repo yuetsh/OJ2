@@ -40,6 +40,7 @@ import type { RankingEndpoints } from './ranking'
 import type { SiteEndpoints } from './site'
 import type { AiEndpoints } from './ai'
 import type { ContestEndpoints } from './contest'
+import type { CoursewareEndpoints } from './courseware'
 import type { DataAnalysisEndpoints } from './data-analysis'
 import type { ModelTrainingEndpoints } from './model-training'
 import type { FlowchartEndpoints } from './flowchart'
@@ -85,7 +86,8 @@ export type Endpoints = LabelingEndpoints &
   ProblemEndpoints &
   SubmissionEndpoints &
   FlowchartEndpoints &
-  AdminProblemEndpoints
+  AdminProblemEndpoints &
+  CoursewareEndpoints
 
 export type EndpointKey = keyof Endpoints
 export type EndpointMethod = 'GET' | 'POST' | 'PUT' | 'DELETE'

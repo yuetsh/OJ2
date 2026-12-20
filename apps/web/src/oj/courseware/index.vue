@@ -1,0 +1,165 @@
+<script setup lang="ts">
+import { useThemeVars } from 'naive-ui'
+import type { CoursewareBook, CoursewareItem, CoursewareOutline } from '@oj2/contract'
+import { getCoursewareBooks, getCoursewareOutline } from 'oj/api'
+import { errorMessage } from 'utils/api'
+import { STORAGE_KEY } from 'utils/constants'
+import storage from 'utils/storage'
+
+/**
+ * 课件目录页（设计第 6 节）：顶上一排标签列出没归档的教材，默认打开这位老师上次看的那本；
+ * 下面是章 → 节，有课件的节列出课件标题，空节标灰写「待上传」。点课件直接全屏放映。
+ */
+const theme = useThemeVars()
+const router = useRouter()
+
+const books = ref<CoursewareBook[]>([])
+const bookId = ref<number | null>(null)
+const outline = ref<CoursewareOutline | null>(null)
+const loading = ref(true)
+const loadingOutline = ref(false)
+const error = ref('')
+
+async function loadOutline(id: number) {
+  loadingOutline.value = true
+  error.value = ''
+  try {
+    outline.value = await getCoursewareOutline(id)
+  } catch (err) {
+    error.value = errorMessage(err)
+  } finally {
+    loadingOutline.value = false
+  }
+}
+
+watch(bookId, (id) => {
+  if (id === null) return
+  storage.set(STORAGE_KEY.COURSEWARE_BOOK, id)
+  void loadOutline(id)
+})
+
+/**
+ * 全屏要在这一下点击里请求：到了放映页再请求，用户手势已经过期，浏览器会拒掉。
+ * 拒了也照样放（不是每台电脑都允许），细栏上还有全屏按钮。
+ */
+function play(item: CoursewareItem, sectionId: number) {
+  document.documentElement.requestFullscreen?.().catch(() => {})
+  router.push({ name: 'courseware play', params: { coursewareID: item.id }, query: { book: bookId.value ?? undefined, section: sectionId } })
+}
+
+onMounted(async () => {
+  try {
+    books.value = await getCoursewareBooks()
+    const last = storage.get(STORAGE_KEY.COURSEWARE_BOOK)
+    bookId.value = books.value.find((b) => b.id === last)?.id ?? books.value[0]?.id ?? null
+  } catch (err) {
+    error.value = errorMessage(err)
+  } finally {
+    loading.value = false
+  }
+})
+</script>
+
+<template>
+  <div class="oj-page coursewareCatalog">
+    <h1 class="title">课件</h1>
+    <n-spin v-if="loading" size="small" />
+    <n-empty v-else-if="!books.length" description="还没有教材。到后台「教学内容 → 课件」新建教材、粘贴目录、上传课件" />
+    <template v-else>
+      <n-tabs :value="bookId ?? undefined" type="line" animated @update:value="(v: number) => (bookId = v)">
+        <n-tab v-for="book in books" :key="book.id" :name="book.id" :tab="book.name" />
+      </n-tabs>
+      <n-alert v-if="error" type="warning" :bordered="false" class="error">{{ error }}</n-alert>
+      <n-spin v-else-if="loadingOutline && !outline" size="small" />
+      <n-empty v-else-if="outline && !outline.chapters.length" description="这本教材还没有目录" />
+      <div v-else-if="outline" class="chapters">
+        <section v-for="chapter in outline.chapters" :key="chapter.id" class="chapter">
+          <h2 class="chapterTitle">{{ chapter.title }}</h2>
+          <div v-for="section in chapter.sections" :key="section.id" class="section" :class="{ empty: !section.items.length }">
+            <div class="sectionTitle">{{ section.title }}</div>
+            <div v-if="section.items.length" class="items">
+              <button v-for="item in section.items" :key="item.id" class="item" @click="play(item, section.id)">{{ item.title }}</button>
+            </div>
+            <span v-else class="pending">待上传</span>
+          </div>
+        </section>
+      </div>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.title {
+  margin: 0 0 var(--oj-gap);
+  font-size: var(--oj-fs-title);
+}
+
+.error {
+  margin-top: 12px;
+}
+
+.chapters {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  margin-top: 16px;
+}
+
+.chapterTitle {
+  margin: 0 0 8px;
+  font-size: 17px;
+}
+
+.section {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  padding: 10px 14px;
+  border-bottom: 1px solid v-bind('theme.dividerColor');
+}
+
+.sectionTitle {
+  flex: 0 0 260px;
+  min-width: 0;
+}
+
+.section.empty .sectionTitle,
+.pending {
+  color: v-bind('theme.textColor3');
+}
+
+.pending {
+  font-size: var(--oj-fs-sec);
+}
+
+.items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.item {
+  padding: 4px 12px;
+  border: 1px solid v-bind('theme.borderColor');
+  border-radius: var(--oj-radius);
+  background: v-bind('theme.cardColor');
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.item:hover {
+  border-color: v-bind('theme.primaryColorHover');
+  color: v-bind('theme.primaryColor');
+}
+
+@media (max-width: 700px) {
+  .section {
+    flex-direction: column;
+    gap: 6px;
+  }
+  .sectionTitle {
+    flex: none;
+  }
+}
+</style>

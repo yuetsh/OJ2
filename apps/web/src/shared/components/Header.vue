@@ -212,6 +212,14 @@ const options = computed<Array<DropdownOption | DropdownDividerOption>>(() => {
       icon: renderIcon('ph:toolbox'),
       props: { onClick: () => router.push(adminPath.value) },
     },
+    // 课件是老师上课用的工具，和后台入口放一组（设计 docs/specs/2026-12-18-courseware-design.md 第 6 节，暂定）
+    {
+      label: '课件',
+      key: 'courseware',
+      show: userStore.isTeacherOrAbove,
+      icon: renderIcon('ph:presentation-chart'),
+      props: { onClick: () => router.push({ name: 'coursewares' }) },
+    },
     {
       label: userStore.demoMode ? '退出演示' : '进入演示',
       key: 'demo-mode',

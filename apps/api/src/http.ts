@@ -5,7 +5,7 @@ declare const failureBrand: unique symbol
 /** `failure()` 回的响应。接口表里的 handler（endpoint.ts）只能回它或者 `ok()` 造的，见那边 */
 export type Failure = Response & { readonly [failureBrand]: true }
 
-export function failure(c: Context, status: 400 | 401 | 403 | 404 | 409 | 429 | 500 | 501 | 502, code: string, message: string): Failure {
+export function failure(c: Context, status: 400 | 401 | 403 | 404 | 409 | 429 | 500 | 501 | 502 | 503, code: string, message: string): Failure {
   return c.json({ error: { code, message } }, status) as unknown as Failure
 }
 

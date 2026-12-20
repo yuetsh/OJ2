@@ -48,6 +48,10 @@ DATA_DIR=$(sed -nE 's/^DATA_DIR=(.*)$/\1/p' docker/.env.school | tail -1)
 [ -n "$(ls -A "$DATA_DIR/backend/test_case" 2>/dev/null)" ] \
   || die "$DATA_DIR/backend/test_case 是空的。测试点由 Syncthing 从服务器同步过来，先看同步是不是断了"
 ok "DATA_DIR=$DATA_DIR（$(ls "$DATA_DIR/backend/test_case" | wc -l) 个测试点目录）"
+# 课件也靠 Syncthing 过来，但它是单独配的一个文件夹（「OJ courseware」），漏配不报错，只是在服务器上传的课件这边永远打不开。
+# 空目录是正常的（还没人传课件），不存在才说明没配
+[ -d "$DATA_DIR/backend/courseware" ] \
+  || die "$DATA_DIR/backend/courseware 不存在。课件靠 Syncthing 的「OJ courseware」文件夹同步，先在两边把它配上（docs/deploy.md 机房「一次性的准备」）"
 
 [ -r "$PULL_KEY" ] || die "拉镜像的钥匙 $PULL_KEY 不存在"
 remote=$("${PULL[@]}" fingerprint) || die "连不上服务器导出镜像（$SERVER，钥匙 $PULL_KEY）"

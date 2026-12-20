@@ -7,6 +7,7 @@ import { adminAiRoutes } from './ai'
 import { adminAnalyticsRoutes } from './analytics'
 import { adminConfRoutes } from './conf'
 import { adminContestRoutes } from './contest'
+import { adminCoursewareRoutes } from './courseware'
 import { adminDataAnalysisRoutes } from './data-analysis'
 import { adminLabelingRoutes } from './labeling'
 import { adminLearnRoutes } from './learn'
@@ -35,6 +36,7 @@ adminRoutes.route('/', adminAiRoutes)
 adminRoutes.route('/', adminAnalyticsRoutes)
 adminRoutes.route('/', adminConfRoutes)
 adminRoutes.route('/', adminContestRoutes)
+adminRoutes.route('/', adminCoursewareRoutes)
 adminRoutes.route('/', adminDataAnalysisRoutes)
 adminRoutes.route('/', adminLabelingRoutes)
 adminRoutes.route('/', adminLearnRoutes)

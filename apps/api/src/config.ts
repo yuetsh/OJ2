@@ -71,6 +71,7 @@ const envSchema = z.object({
   AVATAR_DIRECTORY: text('data/avatar'),
   TEST_CASE_DIRECTORY: text('data/test_case'),
   UPLOAD_DIRECTORY: text('data/upload'),
+  COURSEWARE_DIRECTORY: text('data/courseware'),
   HITOKOTO_DIRECTORY: text('../sentences-bundle'),
   ALLOWED_WS_ORIGINS: text(''),
   UPLOAD_URI_PREFIX: text('/public/upload'),
@@ -143,6 +144,11 @@ export const config = {
   // 判题沙箱把这个目录挂成只读的 /test_case，两边必须指同一处
   testCaseDirectory: repoPath(env.TEST_CASE_DIRECTORY),
   uploadDirectory: repoPath(env.UPLOAD_DIRECTORY),
+  /**
+   * 课件文件（设计 docs/specs/2026-12-18-courseware-design.md 4.1），文件名是内容的 sha256。
+   * **不放在 uploadDirectory 下**：那里经 /public/upload 匿名公开。服务器和机房之间靠 Syncthing 的「OJ courseware」文件夹同步
+   */
+  coursewareDirectory: repoPath(env.COURSEWARE_DIRECTORY),
   // 一言数据集（hitokoto.cn 官方的 sentences-bundle）。线上容器里是 /data/hitokoto（Dockerfile 写死，
   // 这个默认值管不到）；本机默认读仓库旁边那份 ../sentences-bundle，读不到就回落到内置的几条，不影响启动。
   hitokotoDirectory: repoPath(env.HITOKOTO_DIRECTORY),

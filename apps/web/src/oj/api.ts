@@ -573,3 +573,28 @@ export function resetModelTraining(id: number) {
 export function getModelTrainingProgress(id: number, className?: string | null) {
   return call('GET /model-trainings/:id/progress', { path: { id }, query: { className } })
 }
+
+// ---------- 课件（只给老师） ----------
+
+export function getCoursewareBooks() {
+  return call('GET /courseware/books')
+}
+
+export function getCoursewareOutline(id: number) {
+  return call('GET /courseware/books/:id', { path: { id } })
+}
+
+export function getCoursewareItem(id: number) {
+  return call('GET /courseware/items/:id', { path: { id } })
+}
+
+/**
+ * 取放映用的文件。不走 call：回的是网页本身不是 JSON 信封。authFetch 带 token；
+ * 浏览器自己会带 If-None-Match，没变就走本地缓存（后端回 304）
+ */
+export async function fetchCoursewareFile(id: number) {
+  const response = await authFetch(endpointUrl('GET /courseware/files/:id', { path: { id } }))
+  if (response.ok) return response.blob()
+  const payload = (await response.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null
+  throw new Error(payload?.error?.message ?? `课件取不到（${response.status}）`)
+}

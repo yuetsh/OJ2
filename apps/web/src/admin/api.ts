@@ -808,3 +808,63 @@ export function deleteAdminModelTraining(id: number) {
 export function formatCodeLikeSubmit(code: string, language: 'python' | 'c' | 'cpp') {
   return call('POST /code/format', { body: { code, language } })
 }
+
+// ---------- 课件（courseware） ----------
+import type { SaveCoursewareBookRequest, SaveCoursewareOutlineRequest, UpdateCoursewareRequest } from '@oj2/contract'
+
+export function getAdminCoursewares() {
+  return call('GET /admin/coursewares')
+}
+
+export function getAdminCourseware(id: number) {
+  return call('GET /admin/coursewares/:id', { path: { id } })
+}
+
+/** 上传一个新课件；标题不给就用网页的 <title> */
+export function uploadCourseware(file: File) {
+  const form = new window.FormData()
+  form.append('file', file)
+  return call('POST /admin/coursewares', { body: form })
+}
+
+export function reuploadCourseware(id: number, file: File) {
+  const form = new window.FormData()
+  form.append('file', file)
+  return call('POST /admin/coursewares/:id/file', { path: { id }, body: form })
+}
+
+export function updateCourseware(id: number, body: UpdateCoursewareRequest) {
+  return call('PUT /admin/coursewares/:id', { path: { id }, body })
+}
+
+export function deleteCourseware(id: number) {
+  return call('DELETE /admin/coursewares/:id', { path: { id } })
+}
+
+export function getAdminCoursewareBooks() {
+  return call('GET /admin/courseware-books')
+}
+
+export function createCoursewareBook(body: SaveCoursewareBookRequest) {
+  return call('POST /admin/courseware-books', { body })
+}
+
+export function updateCoursewareBook(id: number, body: SaveCoursewareBookRequest) {
+  return call('PUT /admin/courseware-books/:id', { path: { id }, body })
+}
+
+export function deleteCoursewareBook(id: number) {
+  return call('DELETE /admin/courseware-books/:id', { path: { id } })
+}
+
+export function reorderCoursewareBooks(ids: number[]) {
+  return call('PUT /admin/courseware-book-order', { body: { ids } })
+}
+
+export function getAdminCoursewareOutline(id: number) {
+  return call('GET /admin/courseware-books/:id/outline', { path: { id } })
+}
+
+export function saveCoursewareOutline(id: number, body: SaveCoursewareOutlineRequest) {
+  return call('PUT /admin/courseware-books/:id/outline', { path: { id }, body })
+}

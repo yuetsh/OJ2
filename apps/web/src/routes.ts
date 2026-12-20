@@ -83,6 +83,20 @@ export const ojs: RouteRecordRaw = {
       component: () => import('oj/task/index.vue'),
       meta: { requiresAuth: true, requiresTeacherAdmin: true },
     },
+    // 课件：只给老师（设计 docs/specs/2026-12-18-courseware-design.md）。放映页盖住整个页面，不另起布局
+    {
+      path: 'courseware',
+      name: 'coursewares',
+      component: () => import('oj/courseware/index.vue'),
+      meta: { requiresAuth: true, requiresTeacherAdmin: true },
+    },
+    {
+      path: 'courseware/play/:coursewareID',
+      name: 'courseware play',
+      component: () => import('oj/courseware/play.vue'),
+      props: true,
+      meta: { requiresAuth: true, requiresTeacherAdmin: true },
+    },
     {
       path: 'statistics',
       name: 'statistics',
@@ -361,6 +375,25 @@ export const admins: RouteRecordRaw = {
       path: 'model-training/edit/:modelTrainingID',
       name: 'admin model training edit',
       component: () => import('admin/model-training/detail.vue'),
+      props: true,
+      meta: { requiresTeacherAdmin: true },
+    },
+    {
+      path: 'courseware/list',
+      name: 'admin courseware list',
+      component: () => import('admin/courseware/list.vue'),
+      meta: { requiresTeacherAdmin: true },
+    },
+    {
+      path: 'courseware/books',
+      name: 'admin courseware books',
+      component: () => import('admin/courseware/books.vue'),
+      meta: { requiresTeacherAdmin: true },
+    },
+    {
+      path: 'courseware/book/:bookID',
+      name: 'admin courseware book',
+      component: () => import('admin/courseware/book.vue'),
       props: true,
       meta: { requiresTeacherAdmin: true },
     },

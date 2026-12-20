@@ -40,6 +40,10 @@ import type {
   AstRules,
   BadgeConditionType,
   ContestSubmissionInfo,
+  CoursewareCompat,
+  CoursewareDownlevel,
+  CoursewareLanguage,
+  CoursewareRefs,
   ExerciseType,
   FlowchartStatus,
   HintDiagnosis,
@@ -1877,6 +1881,137 @@ export const modelTrainingRun = pgTable(
       columns: [table.modelTrainingId],
       foreignColumns: [modelTraining.id],
       name: 'model_training_run_model_training_id_fk_model_training_id',
+    }).onDelete('cascade'),
+  ],
+)
+
+/**
+ * 「课件」：老师上课放的动态讲解网页，设计见 docs/specs/2026-12-18-courseware-design.md。
+ * 教材（courseware_book）→ 章 → 节（courseware_chapter，固定两层）→ 节里挂的课件（courseware_section_item），
+ * 课件单独成库（courseware），节里存的是引用。外键全是「组成部分」那一档的 CASCADE（设计第 4 节）；
+ * 只有课件的上传人是 NO ACTION，删老师账号要拦住（和题目、教程一样）。
+ */
+export const coursewareBook = pgTable('courseware_book', {
+  id: integer().primaryKey().generatedByDefaultAsIdentity({
+    name: 'courseware_book_id_seq',
+    startWith: 1,
+    increment: 1,
+    minValue: 1,
+    maxValue: 2147483647,
+    cache: 1,
+  }),
+  name: varchar({ length: 64 }).notNull(),
+  /** 只用来分组显示 */
+  language: text().notNull().$type<CoursewareLanguage>(),
+  /** 后台拖动排的先后，前台标签和后台列表都按它排；新建的排最后 */
+  order: integer().default(0).notNull(),
+  /** 不用了的旧版：前台不再显示，后台还在，章节和引用都不动 */
+  archived: boolean().default(false).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull(),
+})
+
+/** 章和节在一张表里：`parentId` 为空是章，不为空是节（上级是章）。固定两层 */
+export const coursewareChapter = pgTable(
+  'courseware_chapter',
+  {
+    id: integer().primaryKey().generatedByDefaultAsIdentity({
+      name: 'courseware_chapter_id_seq',
+      startWith: 1,
+      increment: 1,
+      minValue: 1,
+      maxValue: 2147483647,
+      cache: 1,
+    }),
+    bookId: integer('book_id').notNull(),
+    parentId: integer('parent_id'),
+    title: varchar({ length: 200 }).notNull(),
+    order: integer().notNull(),
+  },
+  (table) => [
+    index('courseware_chapter_book_id_idx').on(table.bookId),
+    index('courseware_chapter_parent_id_idx').on(table.parentId),
+    foreignKey({
+      columns: [table.bookId],
+      foreignColumns: [coursewareBook.id],
+      name: 'courseware_chapter_book_id_fk_courseware_book_id',
+    }).onDelete('cascade'),
+    foreignKey({
+      columns: [table.parentId],
+      foreignColumns: [table.id],
+      name: 'courseware_chapter_parent_id_fk_courseware_chapter_id',
+    }).onDelete('cascade'),
+  ],
+)
+
+/**
+ * 课件库。文件存磁盘不存库（设计 4.1）：`DATA_DIR/backend/courseware/<sha256>.html`，靠 Syncthing 同步到机房。
+ * 原文件和放映用文件（降级之后的，设计 5.3）都存；没改动时两个 sha256 相同。
+ * `refs` / `downlevel` / `compat` 是上传时的检查结果，形状真相在写入侧 services/courseware.ts。
+ */
+export const courseware = pgTable(
+  'courseware',
+  {
+    id: integer().primaryKey().generatedByDefaultAsIdentity({
+      name: 'courseware_id_seq',
+      startWith: 1,
+      increment: 1,
+      minValue: 1,
+      maxValue: 2147483647,
+      cache: 1,
+    }),
+    title: varchar({ length: 128 }).notNull(),
+    description: text().default('').notNull(),
+    originalSha256: text('original_sha256').notNull(),
+    playSha256: text('play_sha256').notNull(),
+    /** 原文件的字节数 */
+    size: integer().notNull(),
+    /** 放映用文件的编码 */
+    encoding: text().notNull(),
+    refs: jsonb().notNull().$type<CoursewareRefs>(),
+    downlevel: jsonb().notNull().$type<CoursewareDownlevel>(),
+    compat: jsonb().notNull().$type<CoursewareCompat>(),
+    /** 最近一次上传文件的人（重新上传会换成那个人） */
+    uploadedById: integer('uploaded_by_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.uploadedById],
+      foreignColumns: [user.id],
+      name: 'courseware_uploaded_by_id_fk_user_id',
+    }),
+  ],
+)
+
+/** 这一节放哪几个课件、按什么顺序。同一个课件在同一节里只挂一次 */
+export const coursewareSectionItem = pgTable(
+  'courseware_section_item',
+  {
+    id: integer().primaryKey().generatedByDefaultAsIdentity({
+      name: 'courseware_section_item_id_seq',
+      startWith: 1,
+      increment: 1,
+      minValue: 1,
+      maxValue: 2147483647,
+      cache: 1,
+    }),
+    sectionId: integer('section_id').notNull(),
+    coursewareId: integer('courseware_id').notNull(),
+    order: integer().notNull(),
+  },
+  (table) => [
+    unique('courseware_section_item_section_id_courseware_id_key').on(table.sectionId, table.coursewareId),
+    index('courseware_section_item_courseware_id_idx').on(table.coursewareId),
+    foreignKey({
+      columns: [table.sectionId],
+      foreignColumns: [coursewareChapter.id],
+      name: 'courseware_section_item_section_id_fk_courseware_chapter_id',
+    }).onDelete('cascade'),
+    foreignKey({
+      columns: [table.coursewareId],
+      foreignColumns: [courseware.id],
+      name: 'courseware_section_item_courseware_id_fk_courseware_id',
     }).onDelete('cascade'),
   ],
 )
