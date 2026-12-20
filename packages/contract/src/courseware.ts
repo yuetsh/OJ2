@@ -13,8 +13,11 @@ import type { RawResponse } from './endpoints'
 export const COURSEWARE_LANGUAGES = ['c', 'python'] as const
 export type CoursewareLanguage = (typeof COURSEWARE_LANGUAGES)[number]
 
-/** 单个课件的上限（设计 4.2），要小于 NPM 和 Caddy 的 200M 上传上限 */
-export const COURSEWARE_MAX_BYTES = 100 * 1024 * 1024
+/**
+ * 单个课件的上限（设计 4.2）。原来定 100MB，实测 90MB 的文件处理时后端内存峰值约 800MB（services/courseware.ts
+ * 要把整份解码成字符串再生成一份），课件又不需要配音、一般 10–20MB，2026-12-20 降到 30MB
+ */
+export const COURSEWARE_MAX_BYTES = 30 * 1024 * 1024
 
 export const COURSEWARE_TITLE_MAX = 128
 export const COURSEWARE_CHAPTER_TITLE_MAX = 200
