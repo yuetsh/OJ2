@@ -35,14 +35,12 @@ const changes = computed(() => {
 
   <div v-else class="report">
     <n-alert v-if="clean" type="success" :bordered="false" title="没查出问题">
-      {{ changes ? `为了在机房 Chrome 105 上正常显示，${changes}。` : '不用改动，原样放映。' }}
-      上课前还是在后台预览一遍：内容自己的问题（比如点了没反应）查不出来。
+      {{ changes ? `已降级：${changes}` : '' }}
     </n-alert>
     <template v-else>
-      <n-alert v-if="changes" type="info" :bordered="false" title="已经自动降级">为了在机房 Chrome 105 上正常显示，{{ changes }}。原文件也留着。</n-alert>
+      <n-alert v-if="changes" type="info" :bordered="false" title="已经自动降级">{{ changes }}</n-alert>
 
       <n-alert v-if="compatIssues.length" type="warning" :bordered="false" title="在机房 Chrome 105 上可能不正常">
-        下面这些写法降级不了。在新浏览器上不受影响；放映时如果用的是旧浏览器，放映页会提醒。想彻底解决，让 AI 按「课件要求」重写这几处。
         <ul class="list">
           <li v-for="issue in compatIssues" :key="issue.feature">
             <b>{{ issue.feature }}</b
@@ -52,7 +50,6 @@ const changes = computed(() => {
       </n-alert>
 
       <n-alert v-if="syntaxIssues.length" type="error" :bordered="false" title="脚本有语法错误">
-        在哪个浏览器上这段脚本都跑不起来，和浏览器新旧无关，是课件内容本身的问题。
         <ul class="list">
           <li v-for="issue in syntaxIssues" :key="issue.feature + issue.where">
             <code>{{ issue.feature }}</code> <span class="where">{{ issue.where }}</span>
@@ -61,7 +58,6 @@ const changes = computed(() => {
       </n-alert>
 
       <n-alert v-if="refs.external.length" type="warning" :bordered="false" title="引用了外网">
-        机房出不了外网，这些东西在机房加载不到，页面可能白屏或者缺东西。在服务器上能放，不代表在机房能放。
         <ul class="list">
           <li v-for="ref in refs.external" :key="ref">
             <code>{{ ref }}</code>
@@ -70,7 +66,6 @@ const changes = computed(() => {
       </n-alert>
 
       <n-alert v-if="refs.relative.length" type="error" :bordered="false" title="引用了没传上来的文件">
-        这原本是一个文件夹，只传了其中的 HTML，这些文件在哪边都找不到。让 AI 把它们内联进同一个 HTML 再传。
         <ul class="list">
           <li v-for="ref in refs.relative" :key="ref">
             <code>{{ ref }}</code>
@@ -78,12 +73,9 @@ const changes = computed(() => {
         </ul>
       </n-alert>
 
-      <n-alert v-if="downlevel.failedBlocks" type="default" :bordered="false" title="有 CSS 解析不了">
-        {{ downlevel.failedBlocks }} 段 CSS 解析失败，原样留着、没有降级，多半是课件自己的 CSS 写错了。
-      </n-alert>
+      <n-alert v-if="downlevel.failedBlocks" type="default" :bordered="false" title="有 CSS 解析不了"> {{ downlevel.failedBlocks }} 段，没有降级 </n-alert>
     </template>
-    <n-text v-if="courseware.compat.skippedScripts" depth="3" class="note">有 {{ courseware.compat.skippedScripts }} 段脚本太大，没有检查。</n-text>
-    <n-text depth="3" class="note">藏在脚本字符串、JSON 里的网页和 CSS 查不到，JS 的新接口也查不到：检查没报问题不等于一定没问题。</n-text>
+    <n-text v-if="courseware.compat.skippedScripts" depth="3" class="note">{{ courseware.compat.skippedScripts }} 段脚本太大，没有检查</n-text>
   </div>
 </template>
 

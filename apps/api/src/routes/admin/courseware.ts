@@ -36,8 +36,7 @@ async function receiveFile(c: Context) {
   const form = await c.req.formData().catch(() => null)
   const file = form?.get('file')
   if (!(file instanceof File)) return { ok: false, response: failure(c, 400, 'invalid-request', '没收到文件') } as const
-  if (!/\.html?$/i.test(file.name))
-    return { ok: false, response: failure(c, 400, 'invalid-courseware', '只收单个 .html 文件（资源要内联在里面），zip 和文件夹暂时不收') } as const
+  if (!/\.html?$/i.test(file.name)) return { ok: false, response: failure(c, 400, 'invalid-courseware', '只收单个 .html 文件') } as const
   if (file.size === 0) return { ok: false, response: failure(c, 400, 'invalid-courseware', '文件是空的') } as const
   if (file.size > COURSEWARE_MAX_BYTES)
     return { ok: false, response: failure(c, 400, 'courseware-too-large', `一个课件最大 ${COURSEWARE_MAX_BYTES / 1024 / 1024}MB`) } as const

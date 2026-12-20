@@ -17,24 +17,24 @@ const PROMPT = `请帮我写一个上课用的动态讲解网页，要求：
 要讲的内容是：`
 
 async function copy() {
-  if (await copyToClipboard(PROMPT)) message.success('复制好了，粘给 AI 后在最后写上要讲的内容')
-  else message.error('复制失败，手动选中复制吧')
+  if (await copyToClipboard(PROMPT)) message.success('已复制')
+  else message.error('复制失败')
 }
 </script>
 
 <template>
   <n-collapse>
-    <n-collapse-item title="课件要求（上传前看一眼）" name="requirements">
+    <n-collapse-item title="课件要求" name="requirements">
       <ul class="rules">
-        <li><b>单个 .html 文件</b>，资源都内联在里面。zip 和文件夹暂时不收。</li>
-        <li><b>不引用外网</b>：机房出不了外网，CDN 上的库、谷歌字体到了机房都加载不到。</li>
-        <li><b>要在 Chrome 105 上能用</b>：机房有一部分电脑是 Chrome 105。新版 CSS 写法上传时会尽量自动降级，JS 的新语法和新接口降级不了。</li>
-        <li><b>字号在投影上看得清</b>，交互要能一步一步点。</li>
-        <li><b>不需要配音</b>：老师自己讲。OpenMAIC 导出时不勾配音，文件也小得多。</li>
-        <li>最大 30MB（不带配音的 OpenMAIC 导出一般 10–20MB）。上传后会自动检查外链、缺文件和兼容问题，有问题也能传，只是提醒。</li>
+        <li>单个 .html 文件，资源全部内联</li>
+        <li>不引用外网</li>
+        <li>能在 Chrome 105 上运行</li>
+        <li>字号在投影上看得清，交互能一步一步点</li>
+        <li>不需要配音</li>
+        <li>最大 30MB</li>
       </ul>
       <div class="promptHead">
-        <span>让 AI 写演示页时，把这段提示词复制过去：</span>
+        <span>AI 提示词</span>
         <n-button size="small" @click="copy">复制提示词</n-button>
       </div>
       <pre class="prompt">{{ PROMPT }}</pre>

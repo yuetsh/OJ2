@@ -104,7 +104,7 @@ function remove(courseware: AdminCourseware) {
   const used = usageText(courseware)
   dialog.warning({
     title: `删掉「${courseware.title}」？`,
-    content: used.length ? `这些节里挂着它，会一起摘掉：\n${used.join('\n')}` : '没有哪一节用到它。',
+    content: used.length ? `这些节里挂着它：\n${used.join('\n')}` : '',
     style: 'white-space: pre-line',
     positiveText: '删掉',
     negativeText: '算了',

@@ -79,7 +79,7 @@ async function toggleArchived(book: CoursewareBook) {
 function remove(book: CoursewareBook) {
   dialog.warning({
     title: `删掉「${book.name}」？`,
-    content: '章节和挂在节里的引用会一起删掉，课件本身还在课件库里。不再用的旧版建议「归档」而不是删。',
+    content: '章节会一起删掉，课件还在课件库里。',
     positiveText: '删掉',
     negativeText: '算了',
     onPositiveClick: async () => {

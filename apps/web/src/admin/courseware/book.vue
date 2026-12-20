@@ -125,17 +125,13 @@ function addSection(chapter: ChapterState) {
 function removeChapter(index: number) {
   const chapter = chapters.value[index]!
   const count = chapter.sections.reduce((n, s) => n + s.items.length, 0)
-  if (count && !window.confirm(`「${chapter.title}」下面挂着 ${count} 个课件，删掉这一章会把它们从目录里摘掉（课件本身还在库里）。确定？`)) return
+  if (count && !window.confirm(`「${chapter.title}」下面挂着 ${count} 个课件，确定删掉这一章？`)) return
   chapters.value.splice(index, 1)
 }
 
 function removeSection(chapter: ChapterState, index: number) {
   const section = chapter.sections[index]!
-  if (
-    section.items.length &&
-    !window.confirm(`「${section.title}」里挂着 ${section.items.length} 个课件，删掉这一节会把它们从目录里摘掉（课件本身还在库里）。确定？`)
-  )
-    return
+  if (section.items.length && !window.confirm(`「${section.title}」里挂着 ${section.items.length} 个课件，确定删掉这一节？`)) return
   chapter.sections.splice(index, 1)
 }
 
@@ -184,7 +180,7 @@ async function onPick(event: Event) {
     section.items.push({ id: created.id, title: created.title })
     if (await save({ quiet: true })) {
       const problems = created.compat.issues.length + created.refs.external.length + created.refs.relative.length
-      if (problems) message.warning(`「${created.title}」传好了，但检查出 ${problems} 处问题，到课件库里看详情`, { duration: 6000 })
+      if (problems) message.warning(`「${created.title}」传好了，检查出 ${problems} 处问题`, { duration: 6000 })
       else message.success(`「${created.title}」传好了，目录也存了`)
     }
   } catch (err) {
@@ -194,7 +190,7 @@ async function onPick(event: Event) {
   }
 }
 
-onBeforeRouteLeave(() => !dirty.value || window.confirm('目录改了还没保存，离开会丢掉这些改动。确定离开？'))
+onBeforeRouteLeave(() => !dirty.value || window.confirm('目录还没保存，确定离开？'))
 useEventListener(window, 'beforeunload', (event: BeforeUnloadEvent) => {
   if (dirty.value) event.preventDefault()
 })
@@ -274,9 +270,6 @@ watch(bookId, load, { immediate: true })
   <input ref="fileInput" type="file" accept=".html,.htm,text/html" hidden @change="onPick" />
 
   <n-modal v-model:show="showPaste" preset="card" title="粘贴目录" style="width: 720px" :bordered="false">
-    <n-text depth="3" class="pasteHint">
-      每行一条。「第 X 章」开头、或者不缩进的行算章；「第 X 节」「1.1」开头、或者有缩进的行算节。只有章没有节的，会建一个同名的节。生成的章节加在现有目录后面。
-    </n-text>
     <div class="paste">
       <n-input
         v-model:value="pasteText"
@@ -348,11 +341,6 @@ watch(bookId, load, { immediate: true })
 }
 .addChapter {
   margin-top: 12px;
-}
-.pasteHint {
-  display: block;
-  margin-bottom: 8px;
-  font-size: 13px;
 }
 .paste {
   display: grid;
