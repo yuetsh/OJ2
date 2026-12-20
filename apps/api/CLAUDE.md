@@ -19,6 +19,13 @@ OJ2 的后端（`apps/api`）。这里只放后端专属的坑；全仓通用的
 从约 120ms 降到约 72ms（单核实测），`serve` 起服务从约 180ms 降到约 100ms，内存不变，
 代价是二进制大 8MB。去掉 `--format=esm` 会退回 CJS 输出，顶层 await 编不过。
 
+`--trim`（Bun 1.5 起）：1.5 的 bun 本身变大，二进制从 117MB 涨到 189MB，机房那边 1MB/s
+每次换后端要多搬一分多钟。不开 AOT 时 `--trim` **只裁掉内嵌的 `bun` 命令行**（包管理器、
+test、build、lint 那些），JIT 和运行时 API 一个不动，裁完回到 117MB。代价只有一条：这个
+二进制不能再拿 `BUN_BE_BUN=1` 当 bun 用 —— 我们只走自己的子命令（serve / worker / migrate /
+healthcheck / sql-child …），用不到。**AOT（`--aot` / `bun compile`）没开，也别开**：常驻服务
+预热后 AOT 比 JIT 慢，zod 4 的 `new Function` 和按运行时路径加载的 wasm 在 AOT 下都退回解释执行。
+
 ## 路径解析看 `runtime.ts`
 
 编译后 `import.meta.dir` 恒为 `/$bunfs/root`，往上三级就是文件系统根。
