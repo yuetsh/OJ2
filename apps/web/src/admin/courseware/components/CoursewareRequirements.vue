@@ -9,7 +9,7 @@ const message = useMessage()
 
 const PROMPT = `请帮我写一个上课用的动态讲解网页，要求：
 1. 只交一个 .html 文件，CSS、JS、图片全部内联在里面，不引用任何外网地址（不用 CDN、不用谷歌字体），也不引用别的文件。
-2. 要在 Chrome 105 上正常运行。不要用这些写法：oklch() / lab() / color-mix() 等新颜色函数，dvh / svh / lvh 视口单位（用 vh），CSS 嵌套，subgrid；JS 不要用 ES2023 以后的新语法和新接口（例如 Object.groupBy、Array.prototype.toSorted、Set 的 union 等方法、正则的 v 标志）。
+2. 要在 Chrome 105 上正常运行。不要用这些写法：oklch() / lab() / color-mix() 等新颜色函数，dvh / svh / lvh 视口单位（用 vh），CSS 嵌套，subgrid；JS 只用到 ES2022 为止的语法和接口，不要用之后加进来的，例如 Array.prototype.toSorted / toReversed / with（ES2023）、Object.groupBy、Promise.withResolvers、正则的 v 标志（ES2024）、Set 的 union / intersection 等方法（ES2025）。
 3. 在教室投影上看：字号要大（正文不小于 24px），对比度要高。
 4. 交互要能一步一步点（「上一步 / 下一步」按钮），不要自动播放，不需要声音。
 5. 不需要登录、不需要联网，打开就能用。
