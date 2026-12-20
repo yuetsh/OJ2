@@ -216,7 +216,7 @@ watch(bookId, load, { immediate: true })
 
   <n-spin v-if="loading" size="small" />
   <template v-else>
-    <n-empty v-if="!chapters.length" description="还没有章节。把书的目录粘贴进来，一次生成全部章节">
+    <n-empty v-if="!chapters.length" description="还没有章节">
       <template #extra>
         <n-button type="primary" @click="showPaste = true">粘贴目录</n-button>
       </template>

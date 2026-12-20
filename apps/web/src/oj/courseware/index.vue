@@ -64,7 +64,7 @@ onMounted(async () => {
   <div class="oj-page coursewareCatalog">
     <h1 class="title">课件</h1>
     <n-spin v-if="loading" size="small" />
-    <n-empty v-else-if="!books.length" description="还没有教材。到后台「教学内容 → 课件」新建教材、粘贴目录、上传课件" />
+    <n-empty v-else-if="!books.length" description="还没有教材" />
     <template v-else>
       <n-tabs :value="bookId ?? undefined" type="line" animated @update:value="(v: number) => (bookId = v)">
         <n-tab v-for="book in books" :key="book.id" :name="book.id" :tab="book.name" />

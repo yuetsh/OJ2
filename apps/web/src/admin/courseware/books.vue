@@ -160,7 +160,7 @@ onMounted(load)
 </script>
 
 <template>
-  <PageHeader title="课件" description="教材 → 章 → 节，节里挂课件。改版时新建一本教材、粘贴新目录，再把库里已有的课件挑进去；旧版不用了就归档。">
+  <PageHeader title="课件">
     <template #extra>
       <CoursewareNav />
     </template>

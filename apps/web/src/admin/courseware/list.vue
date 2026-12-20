@@ -182,7 +182,7 @@ onMounted(load)
 </script>
 
 <template>
-  <PageHeader title="课件" description="老师上课放的动态讲解网页。只有老师看得到；在「教材与目录」里把课件挂到章节上，前台就能按目录点开放映。">
+  <PageHeader title="课件">
     <template #extra>
       <CoursewareNav />
     </template>
