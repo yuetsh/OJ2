@@ -273,6 +273,15 @@ restrict,command="/root/OJDeploy/OJ2/docker/school-export.sh" ssh-ed25519 AAAA..
   `DATA_DIR=/root/OJDeploy/data`（测试点、图片、头像由 Syncthing 和服务器双向同步过来）；
 - 生成上面那把钥匙、加进服务器的 `authorized_keys`；
 - 第一次的镜像也可以先跑一遍 `docker/school-deploy.sh` 搬过去。
+- **Syncthing 的同步文件夹**：两边各一份，路径都在 `DATA_DIR/backend/` 下。不是整个 `backend/` 一起同步，而是**按子目录逐个配的**，
+  新加一种要同步的文件就得在两边各加一个文件夹：
+
+  | Syncthing 里的名字 | 目录 | |
+  |---|---|---|
+  | OJ testcase | `test_case` | 测试点 |
+  | OJ upload | `public/upload` | 题面、比赛描述里的图片 |
+  | OJ avatar | `public/avatar` | 头像 |
+  | OJ courseware | `courseware` | 老师的课件（`docs/specs/2026-12-18-courseware-design.md` 第 4.1 节）。**课件功能上线前要配好**；漏配不报错，在一边传的课件另一边永远打不开 |
 
 Caddyfile 打在 `oj2-web` 镜像里，跟着镜像走；compose 文件和脚本在仓库目录里，由 CI 的 rsync 带过去。
 GitHub 那条手动的备用路线只部署服务器，机房要自己去跑 `docker/school-deploy.sh`。
