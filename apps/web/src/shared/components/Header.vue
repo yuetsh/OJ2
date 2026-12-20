@@ -214,7 +214,7 @@ const options = computed<Array<DropdownOption | DropdownDividerOption>>(() => {
     },
     // 课件是老师上课用的工具，和后台入口放一组（设计 docs/specs/2026-12-18-courseware-design.md 第 6 节，暂定）
     {
-      label: '课件',
+      label: '上课课件',
       key: 'courseware',
       show: userStore.isTeacherOrAbove,
       icon: renderIcon('ph:presentation-chart'),
