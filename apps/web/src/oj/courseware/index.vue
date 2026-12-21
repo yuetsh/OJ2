@@ -76,8 +76,8 @@ onMounted(async () => {
         <n-tab v-for="book in books" :key="book.id" :name="book.id" :tab="book.name" />
       </n-tabs>
       <n-alert v-if="error" type="warning" :bordered="false" class="error">{{ error }}</n-alert>
-      <n-spin v-else-if="loadingOutline && !outline" size="small" />
-      <n-empty v-else-if="outline && !outline.chapters.length" description="这本教材还没有目录" />
+      <n-spin v-else-if="loadingOutline && !outline" size="small" class="belowTabs" />
+      <n-empty v-else-if="outline && !outline.chapters.length" description="这本教材还没有目录" class="belowTabs" />
       <div v-else-if="outline" class="chapters">
         <section v-for="chapter in outline.chapters" :key="chapter.id" class="chapter">
           <h2 class="chapterTitle">{{ chapter.title }}</h2>
@@ -128,6 +128,10 @@ onMounted(async () => {
 
 .error {
   margin-top: 12px;
+}
+
+.belowTabs {
+  margin-top: 16px;
 }
 
 .chapters {
