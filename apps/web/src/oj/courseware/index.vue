@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { useThemeVars } from 'naive-ui'
-import type { CoursewareBook, CoursewareItem, CoursewareOutline } from '@oj2/contract'
+import type { CoursewareBook, CoursewareItem, CoursewareOutline, CoursewareSection } from '@oj2/contract'
 import { getCoursewareBooks, getCoursewareOutline } from 'oj/api'
 import { errorMessage } from 'utils/api'
 import { STORAGE_KEY } from 'utils/constants'
 import storage from 'utils/storage'
+import AssignLessonModal from './components/AssignLessonModal.vue'
 
 /**
  * 课件目录页（设计第 6 节）：顶上一排标签列出没归档的教材，默认打开这位老师上次看的那本；
  * 下面是章 → 节，有课件的节列出课件标题，空节标灰写「待上传」。点课件直接全屏放映。
+ * 节里挂了题的，课件底下列出题目（点开在新标签看题面）和「布置」，不放课件也能直接发成课堂任务（设计第 11 节）。
  */
 const theme = useThemeVars()
 const router = useRouter()
@@ -47,6 +49,13 @@ function play(item: CoursewareItem, sectionId: number) {
   router.push({ name: 'courseware play', params: { coursewareID: item.id }, query: { book: bookId.value ?? undefined, section: sectionId } })
 }
 
+const assigning = ref<CoursewareSection | null>(null)
+const showAssign = ref(false)
+function assign(section: CoursewareSection) {
+  assigning.value = section
+  showAssign.value = true
+}
+
 onMounted(async () => {
   try {
     books.value = await getCoursewareBooks()
@@ -77,14 +86,36 @@ onMounted(async () => {
           <h2 class="chapterTitle">{{ chapter.title }}</h2>
           <div v-for="section in chapter.sections" :key="section.id" class="section" :class="{ empty: !section.items.length }">
             <div class="sectionTitle">{{ section.title }}</div>
-            <div v-if="section.items.length" class="items">
-              <button v-for="item in section.items" :key="item.id" class="item" @click="play(item, section.id)">{{ item.title }}</button>
+            <div class="sectionBody">
+              <div v-if="section.items.length" class="items">
+                <button v-for="item in section.items" :key="item.id" class="item" @click="play(item, section.id)">{{ item.title }}</button>
+              </div>
+              <span v-else class="pending">待上传</span>
+              <div v-if="section.problems.length" class="problems">
+                <RouterLink
+                  v-for="p in section.problems"
+                  :key="p.id"
+                  :to="{ name: 'problem', params: { problemID: p.displayId } }"
+                  target="_blank"
+                  class="problem"
+                  :title="p.title"
+                >
+                  {{ p.displayId }} {{ p.title }}
+                </RouterLink>
+                <n-button size="tiny" secondary type="primary" @click="assign(section)">布置</n-button>
+              </div>
             </div>
-            <span v-else class="pending">待上传</span>
           </div>
         </section>
       </div>
     </template>
+    <AssignLessonModal
+      v-if="assigning && outline"
+      v-model:show="showAssign"
+      :section-title="assigning.title"
+      :problems="assigning.problems"
+      :book-language="outline.book.language"
+    />
   </div>
 </template>
 
@@ -123,6 +154,14 @@ onMounted(async () => {
   min-width: 0;
 }
 
+.sectionBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
 .section.empty .sectionTitle,
 .pending {
   color: v-bind('theme.textColor3');
@@ -150,6 +189,27 @@ onMounted(async () => {
 
 .item:hover {
   border-color: v-bind('theme.primaryColorHover');
+  color: v-bind('theme.primaryColor');
+}
+
+.problems {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  font-size: var(--oj-fs-sec);
+}
+
+.problem {
+  max-width: 220px;
+  overflow: hidden;
+  color: v-bind('theme.textColor2');
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.problem:hover {
   color: v-bind('theme.primaryColor');
 }
 

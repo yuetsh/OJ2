@@ -162,6 +162,8 @@ export const STORAGE_KEY = {
   RANK_CLASS: 'rankClass',
   /** 课件目录页上次看的那本教材 */
   COURSEWARE_BOOK: 'coursewareBook',
+  /** 课件里「布置本节题目」上次发给的班 */
+  COURSEWARE_CLASS: 'coursewareClass',
 }
 
 export const DIFFICULTY = {

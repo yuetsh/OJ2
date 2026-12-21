@@ -25,6 +25,8 @@ export const COURSEWARE_CHAPTER_TITLE_MAX = 200
 export const COURSEWARE_MAX_CHAPTERS = 100
 export const COURSEWARE_MAX_SECTIONS = 100
 export const COURSEWARE_MAX_ITEMS = 30
+/** 一节最多挂几道题：和课堂任务一次最多布置的一样（task.ts 的 classLessonRequestSchema），免得挂上了发不出去 */
+export const COURSEWARE_MAX_PROBLEMS = 20
 
 // ---------------------------------------------------------------- 上传时的检查结果（设计 5.1、5.3）
 
@@ -120,12 +122,15 @@ export const reorderCoursewareBooksRequestSchema = z.object({
 
 /**
  * 后台整本目录一起存（和「数据分析」的步骤同一个路数）：带 id 的改、不带的建、原来有而这次没出现的删掉。
- * 顺序就是数组顺序。节里的 `items` 是课件 id，按放映顺序排。
+ * 顺序就是数组顺序。节里的 `items` 是课件 id，按放映顺序排；`problems` 是这一节讲完练的题，给展示题号
+ * （选题弹框交回来的就是它），按布置顺序排，只收题库里公开的题。不带 `problems` = 这一节的题不动
+ * （加这一项之前打开的目录页发的就是这种，别让它一保存就把题清掉）。
  */
 export const coursewareOutlineSectionInputSchema = z.object({
   id: z.number().int().positive().optional(),
   title: z.string().trim().min(1).max(COURSEWARE_CHAPTER_TITLE_MAX),
   items: z.array(z.number().int().positive()).max(COURSEWARE_MAX_ITEMS),
+  problems: z.array(z.string().trim().min(1)).max(COURSEWARE_MAX_PROBLEMS).optional(),
 })
 
 export const coursewareOutlineChapterInputSchema = z.object({
@@ -147,10 +152,18 @@ export const coursewareItemSchema = z.object({
   minChrome: z.number().int().nullable(),
 })
 
+/** 节里挂的一道题。只列题库里公开的（后来被隐藏、挪进比赛的不列，下次保存目录时也就摘掉了） */
+export const coursewareProblemSchema = z.object({
+  id: z.number().int(),
+  displayId: z.string(),
+  title: z.string(),
+})
+
 export const coursewareSectionSchema = z.object({
   id: z.number().int(),
   title: z.string(),
   items: z.array(coursewareItemSchema),
+  problems: z.array(coursewareProblemSchema),
 })
 
 export const coursewareChapterSchema = z.object({
@@ -178,6 +191,7 @@ export type CoursewareOutlineSectionInput = z.infer<typeof coursewareOutlineSect
 export type CoursewareOutlineChapterInput = z.infer<typeof coursewareOutlineChapterInputSchema>
 export type SaveCoursewareOutlineRequest = z.infer<typeof saveCoursewareOutlineRequestSchema>
 export type CoursewareItem = z.infer<typeof coursewareItemSchema>
+export type CoursewareProblem = z.infer<typeof coursewareProblemSchema>
 export type CoursewareSection = z.infer<typeof coursewareSectionSchema>
 export type CoursewareChapter = z.infer<typeof coursewareChapterSchema>
 export type CoursewareOutline = z.infer<typeof coursewareOutlineSchema>

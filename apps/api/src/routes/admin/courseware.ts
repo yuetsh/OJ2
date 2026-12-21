@@ -19,6 +19,7 @@ import { endpoints } from '../../endpoint'
 import { failure, parseBody } from '../../http'
 import { processCourseware, storeCoursewareFile } from '../../services/courseware'
 import { listBooks, loadCoursewares, loadOutline, serializeBook } from '../../services/courseware-outline'
+import { resolveLessonProblems } from '../../services/lesson'
 import { queryInteger } from '../helpers'
 
 export const adminCoursewareRoutes = new Hono<AppEnv>()
@@ -187,7 +188,7 @@ route('GET /admin/courseware-books/:id/outline', requireTeacher, async (c, ok) =
 
 /**
  * 整本目录一起存（目录编辑页只有一个「保存」）。章、节按数组顺序排：带 id 的改、不带的建、原来有而这次没出现的删掉
- * （节里的引用跟着没，课件本身留在库里）。节可以挪到别的章下面。节里的课件整串换掉。
+ * （节里的引用跟着没，课件本身留在库里）。节可以挪到别的章下面。节里的课件、题整串换掉（没带题的那节题不动）。
  */
 route('PUT /admin/courseware-books/:id/outline', requireTeacher, async (c, ok) => {
   const bookId = idParam(c)
@@ -210,6 +211,17 @@ route('PUT /admin/courseware-books/:id/outline', requireTeacher, async (c, ok) =
   }
   for (const s of sections) {
     if (new Set(s.items).size !== s.items.length) return failure(c, 400, 'invalid-request', `「${s.title}」里同一个课件挂了两次`)
+  }
+  // 节里的题：题号 → problem.id，和布置课堂任务同一个口径（只认公开的、不在比赛里的，有对不上的整个拒掉并点名）。
+  // 这里不看语言和做什么：那是发成课堂任务时才选的，到时候 PUT /task/lesson 再查一遍
+  const problemIdsBySection = new Map<(typeof sections)[number], number[]>()
+  for (const s of sections) {
+    if (!s.problems?.length) continue
+    if (new Set(s.problems.map((id) => id.toLowerCase())).size !== s.problems.length)
+      return failure(c, 400, 'invalid-request', `「${s.title}」里同一道题挂了两次`)
+    const resolved = await resolveLessonProblems(s.problems, null)
+    if ('code' in resolved) return failure(c, 400, resolved.code, `「${s.title}」：${resolved.message}`)
+    problemIdsBySection.set(s, resolved.problemIds)
   }
   const coursewareIds = [...new Set(sections.flatMap((s) => s.items))]
   if (coursewareIds.length) {
@@ -253,9 +265,14 @@ route('PUT /admin/courseware-books/:id/outline', requireTeacher, async (c, ok) =
             .set({ parentId: chapterId, title: section.title, order: sectionOrder })
             .where(and(eq(schema.coursewareChapter.id, sectionId), isNotNull(schema.coursewareChapter.parentId)))
           await tx.delete(schema.coursewareSectionItem).where(eq(schema.coursewareSectionItem.sectionId, sectionId))
+          if (section.problems) await tx.delete(schema.coursewareSectionProblem).where(eq(schema.coursewareSectionProblem.sectionId, sectionId))
         }
         if (section.items.length) {
           await tx.insert(schema.coursewareSectionItem).values(section.items.map((coursewareId, order) => ({ sectionId: sectionId!, coursewareId, order })))
+        }
+        const problemIds = problemIdsBySection.get(section)
+        if (problemIds?.length) {
+          await tx.insert(schema.coursewareSectionProblem).values(problemIds.map((problemId, order) => ({ sectionId: sectionId!, problemId, order })))
         }
       }
     }

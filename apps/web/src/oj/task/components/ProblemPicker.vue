@@ -30,7 +30,8 @@ const lessonMode = defineModel<LessonMode>('lessonMode', { required: true })
 const needs = computed(() => lessonNeeds(lessonMode.value))
 /** 只画流程图不看语言 */
 const languageFilter = computed(() => (needs.value.code ? language.value : ''))
-const emit = defineEmits<{ confirm: [ids: string[]] }>()
+/** 第二个参数带上题名（知道的话），要把选好的题列出来的地方（课件目录）用得上 */
+const emit = defineEmits<{ confirm: [ids: string[], picked: { id: string; title?: string }[]] }>()
 
 const theme = useThemeVars()
 const tone = useTone()
@@ -284,6 +285,7 @@ const vars = computed(() => ({
             emit(
               'confirm',
               picked.map((p) => p.id),
+              picked.map((p) => ({ ...p })),
             )
           "
         >

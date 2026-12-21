@@ -3,11 +3,12 @@ import { Icon } from '@iconify/vue'
 import type { CoursewareItem, CoursewareOutline } from '@oj2/contract'
 import { getCoursewareItem, getCoursewareOutline } from 'oj/api'
 import { errorMessage } from 'utils/api'
+import AssignLessonModal from './components/AssignLessonModal.vue'
 import CoursewareStage from './components/CoursewareStage.vue'
 import { browserTooOld } from './stage'
 
 /**
- * 放映页（设计第 6 节）：整屏放课件，左边一条细栏：返回目录、这一节里的上一个 / 下一个、全屏。按 Esc 回目录。
+ * 放映页（设计第 6 节）：整屏放课件，左边一条细栏：返回目录、这一节里的上一个 / 下一个、布置本节题目（第 11 节）、全屏。按 Esc 回目录。
  *
  * - 从目录点进来时带着 `book` 和 `section`，用来算上一个 / 下一个；从后台课件库预览时没有，就只放这一个。
  * - 全屏在目录页点课件的那一下就请求了（要用户手势，到了这一页再请求会被浏览器拒掉），这里只负责切换和退出。
@@ -41,6 +42,7 @@ const section = computed(() => {
 const index = computed(() => section.value?.items.findIndex((i) => i.id === Number(props.coursewareID)) ?? -1)
 const prev = computed(() => (section.value && index.value > 0 ? section.value.items[index.value - 1]! : null))
 const next = computed(() => (section.value && index.value >= 0 ? (section.value.items[index.value + 1] ?? null) : null))
+const showAssign = ref(false)
 const tooOld = computed(() => browserTooOld(item.value?.minChrome ?? null))
 
 async function load() {
@@ -71,11 +73,13 @@ function toggleFullscreen() {
 }
 
 function onKey(event: KeyboardEvent) {
-  if (event.key === 'Escape' && !document.fullscreenElement) back()
+  // 弹框开着时 Esc 是关弹框。监听挂在捕获阶段：弹框自己在冒泡阶段收到 Esc 就把 showAssign 置成 false，
+  // 挂在冒泡阶段的话这里读到的已经是关上的，会连带着回了目录
+  if (event.key === 'Escape' && !document.fullscreenElement && !showAssign.value) back()
 }
 
 useEventListener(document, 'fullscreenchange', () => (isFullscreen.value = !!document.fullscreenElement))
-useEventListener(window, 'keydown', onKey)
+useEventListener(window, 'keydown', onKey, { capture: true })
 watch(() => props.coursewareID, load, { immediate: true })
 onBeforeUnmount(() => {
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
@@ -97,6 +101,10 @@ onBeforeUnmount(() => {
           <Icon icon="ph:caret-down" width="22" />
         </button>
       </template>
+      <button v-if="section?.problems.length" class="railButton assign" :title="`布置本节题目（${section.problems.length} 道）`" @click="showAssign = true">
+        <Icon icon="ph:list-checks" width="22" />
+        <span class="badge">{{ section.problems.length }}</span>
+      </button>
       <div class="spacer" />
       <n-popover v-if="tooOld" placement="right" trigger="hover" :z-index="3100">
         <template #trigger>
@@ -121,6 +129,13 @@ onBeforeUnmount(() => {
       </div>
       <div v-else class="state"><n-spin size="large" /></div>
     </main>
+    <AssignLessonModal
+      v-if="section && outline"
+      v-model:show="showAssign"
+      :section-title="section.title"
+      :problems="section.problems"
+      :book-language="outline.book.language"
+    />
   </div>
 </template>
 
@@ -161,6 +176,22 @@ onBeforeUnmount(() => {
 .railButton:disabled {
   opacity: 0.3;
   cursor: default;
+}
+.railButton.assign {
+  position: relative;
+  margin-top: 8px;
+}
+.badge {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  min-width: 15px;
+  padding: 0 3px;
+  border-radius: 8px;
+  background: #18a058;
+  color: #fff;
+  font-size: 10px;
+  line-height: 15px;
 }
 .railButton.warning {
   color: #f0a020;

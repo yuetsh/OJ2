@@ -3,7 +3,7 @@
  * docs/specs/2026-12-18-courseware-design.md 第 3、4 节。
  */
 import type { AdminCourseware, CoursewareBook, CoursewareChapter, CoursewareOutline, CoursewareUsage } from '@oj2/contract'
-import { asc, eq, inArray, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 
 import { db, schema } from '../db'
@@ -22,7 +22,7 @@ export async function listBooks({ includeArchived }: { includeArchived: boolean 
   return rows.map(serializeBook)
 }
 
-/** 一本教材的章 → 节 → 课件。教材不存在返回 null */
+/** 一本教材的章 → 节 → 课件和题。教材不存在返回 null */
 export async function loadOutline(bookId: number): Promise<CoursewareOutline | null> {
   const [book] = await db.select().from(schema.coursewareBook).where(eq(schema.coursewareBook.id, bookId)).limit(1)
   if (!book) return null
@@ -46,6 +46,20 @@ export async function loadOutline(bookId: number): Promise<CoursewareOutline | n
         .where(inArray(schema.coursewareSectionItem.sectionId, sectionIds))
         .orderBy(asc(schema.coursewareSectionItem.order), asc(schema.coursewareSectionItem.id))
     : []
+  // 只列题库里公开的：后来隐藏了、挪进比赛的发不成课堂任务（resolveLessonProblems 会拒），列出来只会让老师白点
+  const problems = sectionIds.length
+    ? await db
+        .select({
+          sectionId: schema.coursewareSectionProblem.sectionId,
+          id: schema.problem.id,
+          displayId: schema.problem.displayId,
+          title: schema.problem.title,
+        })
+        .from(schema.coursewareSectionProblem)
+        .innerJoin(schema.problem, eq(schema.problem.id, schema.coursewareSectionProblem.problemId))
+        .where(and(inArray(schema.coursewareSectionProblem.sectionId, sectionIds), eq(schema.problem.visible, true), isNull(schema.problem.contestId)))
+        .orderBy(asc(schema.coursewareSectionProblem.order))
+    : []
 
   const chapters: CoursewareChapter[] = []
   const byId = new Map<number, CoursewareChapter>()
@@ -58,12 +72,15 @@ export async function loadOutline(bookId: number): Promise<CoursewareOutline | n
   const sections = new Map<number, CoursewareChapter['sections'][number]>()
   for (const node of nodes) {
     if (node.parentId === null) continue
-    const section = { id: node.id, title: node.title, items: [] as CoursewareChapter['sections'][number]['items'] }
+    const section: CoursewareChapter['sections'][number] = { id: node.id, title: node.title, items: [], problems: [] }
     byId.get(node.parentId)?.sections.push(section)
     sections.set(node.id, section)
   }
   for (const item of items) {
     sections.get(item.sectionId)?.items.push({ id: item.id, title: item.title, encoding: item.encoding, minChrome: item.compat.minChrome })
+  }
+  for (const { sectionId, ...problem } of problems) {
+    sections.get(sectionId)?.problems.push(problem)
   }
   return { book: serializeBook(book), chapters } satisfies CoursewareOutline
 }

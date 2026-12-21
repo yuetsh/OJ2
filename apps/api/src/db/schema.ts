@@ -2015,3 +2015,33 @@ export const coursewareSectionItem = pgTable(
     }).onDelete('cascade'),
   ],
 )
+
+/**
+ * 这一节讲完练哪几道题，按 `order` 排；上课时一键发成课堂任务（设计第 11 节）。写法照 tutorial_problem：
+ * 两头都 CASCADE —— 节删了这串题就没意义了；题目删了，节里少挂一道也不是学生的做题证据。
+ */
+export const coursewareSectionProblem = pgTable(
+  'courseware_section_problem',
+  {
+    sectionId: integer('section_id').notNull(),
+    problemId: integer('problem_id').notNull(),
+    order: integer().notNull(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.sectionId, table.problemId],
+      name: 'courseware_section_problem_pkey',
+    }),
+    index('courseware_section_problem_problem_id_idx').on(table.problemId),
+    foreignKey({
+      columns: [table.sectionId],
+      foreignColumns: [coursewareChapter.id],
+      name: 'courseware_section_problem_section_id_fk_courseware_chapter_id',
+    }).onDelete('cascade'),
+    foreignKey({
+      columns: [table.problemId],
+      foreignColumns: [problem.id],
+      name: 'courseware_section_problem_problem_id_fk_problem_id',
+    }).onDelete('cascade'),
+  ],
+)

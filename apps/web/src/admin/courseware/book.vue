@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
-import type { AdminCourseware, CoursewareBook, CoursewareOutline, SaveCoursewareOutlineRequest } from '@oj2/contract'
-import { COURSEWARE_MAX_BYTES } from '@oj2/contract'
+import type { AdminCourseware, CoursewareBook, CoursewareOutline, LessonLanguage, LessonMode, SaveCoursewareOutlineRequest } from '@oj2/contract'
+import { COURSEWARE_MAX_BYTES, COURSEWARE_MAX_PROBLEMS } from '@oj2/contract'
+import ProblemPicker from 'oj/task/components/ProblemPicker.vue'
 import { errorMessage } from 'utils/api'
 import PageHeader from '../components/PageHeader.vue'
 import { getAdminCoursewareOutline, getAdminCoursewares, saveCoursewareOutline, uploadCourseware } from '../api'
@@ -9,7 +10,8 @@ import { parseOutline } from './outline'
 
 /**
  * 一本教材的目录（设计第 6 节）：章 → 节，节里挂课件。粘贴书的目录文本一次生成章节，之后改名、调顺序、增删；
- * 节里从课件库挑课件，或者直接上传一个新的（传进库并挂到这一节，顺手把整本目录存一次）。
+ * 节里从课件库挑课件，或者直接上传一个新的（传进库并挂到这一节，顺手把整本目录存一次）；
+ * 节里还可以挂讲完要练的题（选题弹框挑），上课时一键发成课堂任务（设计第 11 节）。
  * 整本目录只有一个「保存」，和「数据分析」的出题页一样。
  */
 const props = defineProps<{ bookID: string }>()
@@ -21,11 +23,17 @@ interface ItemState {
   id: number
   title: string
 }
+/** 节里挂的题：id 是展示题号（选题弹框交回来的就是它） */
+interface ProblemState {
+  id: string
+  title?: string
+}
 interface SectionState {
   key: number
   id?: number
   title: string
   items: ItemState[]
+  problems: ProblemState[]
 }
 interface ChapterState {
   key: number
@@ -56,7 +64,13 @@ function fromOutline(outline: CoursewareOutline) {
     key: nextKey++,
     id: ch.id,
     title: ch.title,
-    sections: ch.sections.map((s) => ({ key: nextKey++, id: s.id, title: s.title, items: s.items.map((i) => ({ id: i.id, title: i.title })) })),
+    sections: ch.sections.map((s) => ({
+      key: nextKey++,
+      id: s.id,
+      title: s.title,
+      items: s.items.map((i) => ({ id: i.id, title: i.title })),
+      problems: s.problems.map((p) => ({ id: p.displayId, title: p.title })),
+    })),
   }))
   saved.value = JSON.stringify(toRequest())
 }
@@ -66,7 +80,7 @@ function toRequest(): SaveCoursewareOutlineRequest {
     chapters: chapters.value.map((ch) => ({
       id: ch.id,
       title: ch.title.trim(),
-      sections: ch.sections.map((s) => ({ id: s.id, title: s.title.trim(), items: s.items.map((i) => i.id) })),
+      sections: ch.sections.map((s) => ({ id: s.id, title: s.title.trim(), items: s.items.map((i) => i.id), problems: s.problems.map((p) => p.id) })),
     })),
   }
 }
@@ -115,11 +129,11 @@ function move<T>(list: T[], index: number, delta: number) {
 }
 
 function addChapter() {
-  chapters.value.push({ key: nextKey++, title: '', sections: [{ key: nextKey++, title: '', items: [] }] })
+  chapters.value.push({ key: nextKey++, title: '', sections: [{ key: nextKey++, title: '', items: [], problems: [] }] })
 }
 
 function addSection(chapter: ChapterState) {
-  chapter.sections.push({ key: nextKey++, title: '', items: [] })
+  chapter.sections.push({ key: nextKey++, title: '', items: [], problems: [] })
 }
 
 function removeChapter(index: number) {
@@ -150,11 +164,33 @@ function applyPaste() {
     chapters.value.push({
       key: nextKey++,
       title: parsed.title,
-      sections: parsed.sections.map((title) => ({ key: nextKey++, title, items: [] })),
+      sections: parsed.sections.map((title) => ({ key: nextKey++, title, items: [], problems: [] })),
     })
   }
   pasteText.value = ''
   showPaste.value = false
+}
+
+// ---- 节里挂题：选题弹框和课堂任务那个是同一个，语言默认跟教材，只用来筛题（发的时候再选） ----
+const picking = ref(false)
+const pickSection = ref<SectionState | null>(null)
+const pickLanguage = ref<LessonLanguage>('Python')
+const pickMode = ref<LessonMode>('code')
+function openPicker(section: SectionState) {
+  pickSection.value = section
+  pickLanguage.value = book.value?.language === 'c' ? 'C' : 'Python'
+  pickMode.value = 'code'
+  picking.value = true
+}
+function picked(_ids: string[], list: ProblemState[]) {
+  const section = pickSection.value
+  picking.value = false
+  if (!section) return
+  if (list.length > COURSEWARE_MAX_PROBLEMS) {
+    message.warning(`一节最多挂 ${COURSEWARE_MAX_PROBLEMS} 道题（课堂任务一次最多布置这么多）`)
+    return
+  }
+  section.problems = list
 }
 
 /** 直接往这一节传一个新课件：传进库、挂上，再把整本目录存一次（一步完成，设计第 6 节） */
@@ -260,12 +296,33 @@ watch(bookId, load, { immediate: true })
             />
             <n-button size="small" :loading="uploading && uploadSection === section" :disabled="uploading" @click="pickUpload(section)">上传新的</n-button>
           </div>
+          <div class="items">
+            <span v-for="(problem, pi) in section.problems" :key="problem.id" class="item problem">
+              <b>{{ problem.id }}</b>
+              {{ problem.title }}
+              <n-button text size="tiny" type="error" title="从这一节摘掉" @click="section.problems.splice(pi, 1)"><Icon icon="ph:x" /></n-button>
+            </span>
+            <n-button size="small" @click="openPicker(section)">
+              <template #icon><Icon icon="ph:list-checks" /></template>
+              {{ section.problems.length ? '改题目' : '挂题目' }}
+            </n-button>
+          </div>
         </div>
         <n-button size="small" dashed class="addSection" @click="addSection(chapter)">加一节</n-button>
       </n-card>
     </div>
     <n-button v-if="chapters.length" dashed class="addChapter" @click="addChapter">加一章</n-button>
   </template>
+
+  <ProblemPicker
+    v-model:show="picking"
+    v-model:language="pickLanguage"
+    v-model:lesson-mode="pickMode"
+    :initial="pickSection?.problems ?? []"
+    :saving="false"
+    mode="pick"
+    @confirm="picked"
+  />
 
   <input ref="fileInput" type="file" accept=".html,.htm,text/html" hidden @change="onPick" />
 
@@ -332,6 +389,9 @@ watch(bookId, load, { immediate: true })
   border-radius: 4px;
   background: rgba(24, 160, 88, 0.1);
   font-size: 13px;
+}
+.item.problem {
+  background: rgba(32, 128, 240, 0.1);
 }
 .attach {
   width: 220px;
