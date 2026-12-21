@@ -10,7 +10,7 @@ import AssignLessonModal from './components/AssignLessonModal.vue'
 
 /**
  * 课件目录页（设计第 6 节）：顶上一排标签列出没归档的教材，默认打开这位老师上次看的那本；
- * 下面是章 → 节，有课件的节列出课件标题，空节标灰写「待上传」。点课件直接全屏放映。
+ * 下面是章 → 节，有课件的节列出课件标题，空节标灰写「待上传」。点课件进放映页，默认不全屏（细栏上有全屏按钮）。
  * 节里挂了题的，课件底下列出题目（点开在新标签看题面）和「布置」，不放课件也能直接发成课堂任务（设计第 11 节），
  * 后面写着这一节最近发给过哪些班（第 12 节）。
  */
@@ -42,12 +42,7 @@ watch(bookId, (id) => {
   void loadOutline(id)
 })
 
-/**
- * 全屏要在这一下点击里请求：到了放映页再请求，用户手势已经过期，浏览器会拒掉。
- * 拒了也照样放（不是每台电脑都允许），细栏上还有全屏按钮。
- */
 function play(item: CoursewareItem, sectionId: number) {
-  document.documentElement.requestFullscreen?.().catch(() => {})
   router.push({ name: 'courseware play', params: { coursewareID: item.id }, query: { book: bookId.value ?? undefined, section: sectionId } })
 }
 
