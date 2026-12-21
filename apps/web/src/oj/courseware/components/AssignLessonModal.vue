@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { LESSON_MODE_LABEL, lessonNeeds, type CoursewareLanguage, type CoursewareProblem, type LessonLanguage, type LessonMode } from '@oj2/contract'
+import { LESSON_MODE_LABEL, lessonNeeds, type CoursewareLanguage, type CoursewareSection, type LessonLanguage, type LessonMode } from '@oj2/contract'
 import { setClassLesson } from 'oj/api'
 import ClassSelect from 'shared/components/ClassSelect.vue'
 import { errorMessage } from 'utils/api'
@@ -12,13 +12,15 @@ import storage from 'utils/storage'
  * 发的是今天**新开的一节**（PUT /task/lesson 带 newLesson），不改今天已经布置的；
  * 学生那边「班里在做」认最新的一节，所以看到的就是刚发的这几道。
  * 班级记住上次选的，语言默认跟教材，题默认全选、可以去掉几道。
+ * 发的时候带上是哪一节，任务页和目录上就能看出这节课是从哪发的、这一节发给过哪些班（设计第 12 节）。
  */
 const props = defineProps<{
-  sectionTitle: string
-  problems: CoursewareProblem[]
+  section: CoursewareSection
   bookLanguage: CoursewareLanguage
 }>()
 const show = defineModel<boolean>('show', { required: true })
+/** 发成功了，目录要重新拉一遍（「发给过哪些班」跟着变） */
+const emit = defineEmits<{ sent: [] }>()
 const message = useMessage()
 const router = useRouter()
 
@@ -45,23 +47,26 @@ watch(
     className.value = typeof last === 'string' ? last : null
     mode.value = 'code'
     language.value = BOOK_LANGUAGE[props.bookLanguage]
-    chosen.value = props.problems.map((p) => p.displayId)
+    chosen.value = props.section.problems.map((p) => p.displayId)
     sentTo.value = null
   },
   { immediate: true },
 )
 
 const ready = computed(() => !!className.value && chosen.value.length > 0)
+/** 选的这个班最近一次从这一节发是哪天：发过的提醒一句，免得给同一个班重复发 */
+const sentBefore = computed(() => props.section.assigned.find((a) => a.className === className.value)?.day ?? null)
 
 async function assign() {
   if (!ready.value) return
   saving.value = true
   // 按节里的顺序发，不按勾的先后
-  const ids = props.problems.map((p) => p.displayId).filter((id) => chosen.value.includes(id))
+  const ids = props.section.problems.map((p) => p.displayId).filter((id) => chosen.value.includes(id))
   try {
-    await setClassLesson(className.value!, ids, needsCode.value ? language.value : null, mode.value, null)
+    await setClassLesson(className.value!, ids, needsCode.value ? language.value : null, mode.value, null, props.section.id)
     storage.set(STORAGE_KEY.COURSEWARE_CLASS, className.value)
     sentTo.value = className.value
+    emit('sent')
   } catch (err) {
     message.error(errorMessage(err))
   } finally {
@@ -82,7 +87,7 @@ function openTask() {
   <n-modal
     v-model:show="show"
     preset="card"
-    :title="`布置题目 · ${sectionTitle}`"
+    :title="`布置题目 · ${section.title}`"
     :bordered="false"
     :z-index="3100"
     :style="{ width: 'min(520px, calc(100vw - 32px))' }"
@@ -98,7 +103,10 @@ function openTask() {
     <template v-else>
       <n-form label-placement="left" label-width="64">
         <n-form-item label="班级">
-          <ClassSelect v-model:value="className" :no-class="false" placeholder="选择班级" />
+          <div class="classPick">
+            <ClassSelect v-model:value="className" :no-class="false" placeholder="选择班级" />
+            <n-text v-if="sentBefore" type="warning" class="sentBefore">这个班 {{ sentBefore.slice(5) }} 已经发过这一节</n-text>
+          </div>
         </n-form-item>
         <n-form-item label="做什么">
           <div class="row">
@@ -109,7 +117,7 @@ function openTask() {
         <n-form-item label="题目">
           <n-checkbox-group v-model:value="chosen">
             <div class="problems">
-              <n-checkbox v-for="p in problems" :key="p.id" :value="p.displayId">
+              <n-checkbox v-for="p in section.problems" :key="p.id" :value="p.displayId">
                 <span class="problemId">{{ p.displayId }}</span>
                 {{ p.title }}
               </n-checkbox>
@@ -128,6 +136,15 @@ function openTask() {
 </template>
 
 <style scoped>
+.classPick {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+}
+.sentBefore {
+  font-size: 13px;
+}
 .row {
   display: flex;
   gap: 8px;

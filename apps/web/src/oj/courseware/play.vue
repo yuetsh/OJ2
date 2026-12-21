@@ -57,6 +57,12 @@ async function load() {
   }
 }
 
+/** 发完课堂任务重新拉一遍目录：弹框里「这个班已经发过」要跟着变 */
+async function reloadOutline() {
+  if (!bookId.value) return
+  outline.value = await getCoursewareOutline(bookId.value).catch(() => outline.value)
+}
+
 function go(target: CoursewareItem | null) {
   if (!target) return
   router.replace({ name: 'courseware play', params: { coursewareID: target.id }, query: route.query })
@@ -129,13 +135,7 @@ onBeforeUnmount(() => {
       </div>
       <div v-else class="state"><n-spin size="large" /></div>
     </main>
-    <AssignLessonModal
-      v-if="section && outline"
-      v-model:show="showAssign"
-      :section-title="section.title"
-      :problems="section.problems"
-      :book-language="outline.book.language"
-    />
+    <AssignLessonModal v-if="section && outline" v-model:show="showAssign" :section="section" :book-language="outline.book.language" @sent="reloadOutline" />
   </div>
 </template>
 

@@ -159,11 +159,22 @@ export const coursewareProblemSchema = z.object({
   title: z.string(),
 })
 
+/** 这一节的题发给过哪个班、最近一次是哪天（东八区日历日 YYYY-MM-DD） */
+export const coursewareAssignedSchema = z.object({
+  className: z.string(),
+  day: z.string(),
+})
+
+/** 「发给过哪些班」只看最近这么多天：大约一学期，去年教过的班不再列出来 */
+export const COURSEWARE_ASSIGNED_DAYS = 150
+
 export const coursewareSectionSchema = z.object({
   id: z.number().int(),
   title: z.string(),
   items: z.array(coursewareItemSchema),
   problems: z.array(coursewareProblemSchema),
+  /** 最近 COURSEWARE_ASSIGNED_DAYS 天里，从这一节发过课堂任务的班，最近发的在前（设计第 12 节） */
+  assigned: z.array(coursewareAssignedSchema),
 })
 
 export const coursewareChapterSchema = z.object({
@@ -192,6 +203,7 @@ export type CoursewareOutlineChapterInput = z.infer<typeof coursewareOutlineChap
 export type SaveCoursewareOutlineRequest = z.infer<typeof saveCoursewareOutlineRequestSchema>
 export type CoursewareItem = z.infer<typeof coursewareItemSchema>
 export type CoursewareProblem = z.infer<typeof coursewareProblemSchema>
+export type CoursewareAssigned = z.infer<typeof coursewareAssignedSchema>
 export type CoursewareSection = z.infer<typeof coursewareSectionSchema>
 export type CoursewareChapter = z.infer<typeof coursewareChapterSchema>
 export type CoursewareOutline = z.infer<typeof coursewareOutlineSchema>

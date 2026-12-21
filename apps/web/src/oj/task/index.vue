@@ -697,7 +697,9 @@ function lastText(student: TaskBoardStudent) {
         <span v-for="problem in board.problems" :key="problem.problemId" class="chip">
           {{ problem.problemDisplayId }}
         </span>
-        <span v-if="board.assignedAt" class="assigned"> {{ parseTime(board.assignedAt, 'HH:mm') }} {{ board.assignedBy }} 布置 </span>
+        <span v-if="board.assignedAt" class="assigned">
+          {{ parseTime(board.assignedAt, 'HH:mm') }} {{ board.assignedBy }} 布置<template v-if="board.fromSection">，课件「{{ board.fromSection }}」</template>
+        </span>
         <n-button size="small" class="edit" @click="editing = 'edit'">
           <template #icon><Icon icon="ph:pencil-simple" /></template>
           {{ board.source === 'teacher' ? '改' : '布置' }}

@@ -280,10 +280,13 @@ async function lessonPlan(className: string, day: string) {
       mode: schema.classLesson.mode,
       createdAt: schema.classLesson.createdAt,
       createdBy: sql<string>`coalesce(nullif(${schema.userProfile.realName}, ''), ${schema.user.username})`,
+      // 从课件的哪一节发的；节删了 left join 不到，就是 null
+      fromSection: schema.coursewareChapter.title,
     })
     .from(schema.classLesson)
     .innerJoin(schema.user, eq(schema.user.id, schema.classLesson.createdBy))
     .leftJoin(schema.userProfile, eq(schema.userProfile.userId, schema.classLesson.createdBy))
+    .leftJoin(schema.coursewareChapter, eq(schema.coursewareChapter.id, schema.classLesson.coursewareSectionId))
     .where(and(eq(schema.classLesson.className, className), eq(schema.classLesson.day, day)))
     .orderBy(desc(schema.classLesson.createdAt), desc(schema.classLesson.id))
     .limit(1)
@@ -361,6 +364,7 @@ export async function classLessonProblems(className: string, lookbackDays: numbe
       steps,
       assignedAt: plan.createdAt,
       assignedBy: plan.createdBy,
+      fromSection: plan.fromSection,
       problems: planned.flatMap((id) => {
         const problem = problems.get(id)
         if (!problem) return []
@@ -394,6 +398,7 @@ export async function classLessonProblems(className: string, lookbackDays: numbe
     steps: null,
     assignedAt: null,
     assignedBy: null,
+    fromSection: null,
     problems: picked.flatMap((row) => {
       const problem = problems.get(row.problemId)
       return problem ? [{ ...problem, userCount: row.userCount, acceptedCount: row.acceptedCount }] : []

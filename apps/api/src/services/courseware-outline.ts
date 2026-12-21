@@ -2,11 +2,19 @@
  * 课件的目录（教材 → 章 → 节 → 课件）和库的序列化，前台和后台共用。设计见
  * docs/specs/2026-12-18-courseware-design.md 第 3、4 节。
  */
-import type { AdminCourseware, CoursewareBook, CoursewareChapter, CoursewareOutline, CoursewareUsage } from '@oj2/contract'
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
+import {
+  COURSEWARE_ASSIGNED_DAYS,
+  type AdminCourseware,
+  type CoursewareBook,
+  type CoursewareChapter,
+  type CoursewareOutline,
+  type CoursewareUsage,
+} from '@oj2/contract'
+import { and, asc, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 
 import { db, schema } from '../db'
+import { calendarDay } from '../time'
 import { sampleUser } from './users'
 
 export function serializeBook(row: typeof schema.coursewareBook.$inferSelect): CoursewareBook {
@@ -61,6 +69,25 @@ export async function loadOutline(bookId: number): Promise<CoursewareOutline | n
         .orderBy(asc(schema.coursewareSectionProblem.order))
     : []
 
+  // 从这几节发过课堂任务的班，每个班只取最近一次（设计第 12 节）。day 是东八区日历日文本，按字符串比就是按日子比
+  const assigned = sectionIds.length
+    ? await db
+        .select({
+          sectionId: schema.classLesson.coursewareSectionId,
+          className: schema.classLesson.className,
+          day: sql<string>`max(${schema.classLesson.day})`,
+        })
+        .from(schema.classLesson)
+        .where(
+          and(
+            inArray(schema.classLesson.coursewareSectionId, sectionIds),
+            gte(schema.classLesson.day, calendarDay(Date.now() - COURSEWARE_ASSIGNED_DAYS * 86_400_000)),
+          ),
+        )
+        .groupBy(schema.classLesson.coursewareSectionId, schema.classLesson.className)
+        .orderBy(desc(sql`max(${schema.classLesson.day})`), asc(schema.classLesson.className))
+    : []
+
   const chapters: CoursewareChapter[] = []
   const byId = new Map<number, CoursewareChapter>()
   for (const node of nodes) {
@@ -72,7 +99,7 @@ export async function loadOutline(bookId: number): Promise<CoursewareOutline | n
   const sections = new Map<number, CoursewareChapter['sections'][number]>()
   for (const node of nodes) {
     if (node.parentId === null) continue
-    const section: CoursewareChapter['sections'][number] = { id: node.id, title: node.title, items: [], problems: [] }
+    const section: CoursewareChapter['sections'][number] = { id: node.id, title: node.title, items: [], problems: [], assigned: [] }
     byId.get(node.parentId)?.sections.push(section)
     sections.set(node.id, section)
   }
@@ -81,6 +108,9 @@ export async function loadOutline(bookId: number): Promise<CoursewareOutline | n
   }
   for (const { sectionId, ...problem } of problems) {
     sections.get(sectionId)?.problems.push(problem)
+  }
+  for (const { sectionId, ...row } of assigned) {
+    if (sectionId !== null) sections.get(sectionId)?.assigned.push(row)
   }
   return { book: serializeBook(book), chapters } satisfies CoursewareOutline
 }

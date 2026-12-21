@@ -3,6 +3,7 @@ import { useThemeVars } from 'naive-ui'
 import type { CoursewareBook, CoursewareItem, CoursewareOutline, CoursewareSection } from '@oj2/contract'
 import { getCoursewareBooks, getCoursewareOutline } from 'oj/api'
 import { errorMessage } from 'utils/api'
+import { classLabel } from 'utils/classes'
 import { STORAGE_KEY } from 'utils/constants'
 import storage from 'utils/storage'
 import AssignLessonModal from './components/AssignLessonModal.vue'
@@ -10,7 +11,8 @@ import AssignLessonModal from './components/AssignLessonModal.vue'
 /**
  * 课件目录页（设计第 6 节）：顶上一排标签列出没归档的教材，默认打开这位老师上次看的那本；
  * 下面是章 → 节，有课件的节列出课件标题，空节标灰写「待上传」。点课件直接全屏放映。
- * 节里挂了题的，课件底下列出题目（点开在新标签看题面）和「布置」，不放课件也能直接发成课堂任务（设计第 11 节）。
+ * 节里挂了题的，课件底下列出题目（点开在新标签看题面）和「布置」，不放课件也能直接发成课堂任务（设计第 11 节），
+ * 后面写着这一节最近发给过哪些班（第 12 节）。
  */
 const theme = useThemeVars()
 const router = useRouter()
@@ -103,6 +105,10 @@ onMounted(async () => {
                   {{ p.displayId }} {{ p.title }}
                 </RouterLink>
                 <n-button size="tiny" secondary type="primary" @click="assign(section)">布置</n-button>
+                <span v-if="section.assigned.length" class="assigned">
+                  已发
+                  <span v-for="a in section.assigned" :key="a.className" class="assignedClass">{{ classLabel(a.className) }} {{ a.day.slice(5) }}</span>
+                </span>
               </div>
             </div>
           </div>
@@ -112,9 +118,9 @@ onMounted(async () => {
     <AssignLessonModal
       v-if="assigning && outline"
       v-model:show="showAssign"
-      :section-title="assigning.title"
-      :problems="assigning.problems"
+      :section="assigning"
       :book-language="outline.book.language"
+      @sent="bookId !== null && loadOutline(bookId)"
     />
   </div>
 </template>
@@ -207,6 +213,13 @@ onMounted(async () => {
   text-decoration: none;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.assigned {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: v-bind('theme.textColor3');
 }
 
 .problem:hover {

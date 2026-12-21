@@ -32,6 +32,8 @@ export const classLessonRequestSchema = z.object({
   mode: lessonModeSchema.default('code'),
   lessonId: z.number().int().positive().optional(),
   newLesson: z.boolean().optional(),
+  /** 从课件的哪一节发的（课件目录、放映页的「布置」）。只在新开一节时记下，「改」不换来源 */
+  coursewareSectionId: z.number().int().positive().optional(),
 })
 
 export const taskBoardProblemSchema = z.object({
@@ -174,6 +176,8 @@ export const taskBoardSchema = z.object({
   assignedAt: z.string().nullable(),
   /** 第一次布置的老师（真名，没有真名用用户名）；推断出来的课为 null */
   assignedBy: z.string().nullable(),
+  /** 从课件的哪一节发的（节的标题）；别处布置的、推断出来的课、那一节后来删了的为 null */
+  fromSection: z.string().nullable(),
   /** 这个班最近一次布置选的语言（含今天），给语言下拉当默认值；从没选过为 null */
   lastLanguage: assignedLanguageSchema,
   problems: z.array(taskBoardProblemSchema),

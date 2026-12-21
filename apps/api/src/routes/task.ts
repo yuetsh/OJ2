@@ -69,6 +69,7 @@ route('GET /task/board', requireTeacher, async (c, ok) => {
       mode: null,
       assignedAt: null,
       assignedBy: null,
+      fromSection: null,
       lastLanguage: null,
       problems: [],
       students: [],
@@ -272,6 +273,7 @@ route('GET /task/board', requireTeacher, async (c, ok) => {
     mode,
     assignedAt: lesson.assignedAt,
     assignedBy: lesson.assignedBy,
+    fromSection: lesson.fromSection,
     lastLanguage: last?.language ?? null,
     problems: lesson.problems.map((problem) => ({
       problemId: problem.id,
@@ -502,7 +504,7 @@ route('PUT /task/lesson', requireTeacher, async (c, ok) => {
   const parsed = await parseBody(c, classLessonRequestSchema, '题号或语言不对')
   if (!parsed.success) return parsed.response
   const user = c.get('user')!
-  const { className, problemDisplayIds, lessonId, newLesson, mode } = parsed.data
+  const { className, problemDisplayIds, lessonId, newLesson, mode, coursewareSectionId } = parsed.data
   // 只画流程图不用语言：存成 null，任务页和学生那边就不会写「C语言」
   const language = mode === 'flowchart' ? null : parsed.data.language
   const day = calendarDay()
@@ -542,8 +544,17 @@ route('PUT /task/lesson', requireTeacher, async (c, ok) => {
     await db.update(schema.classLesson).set({ problemIds, language, mode, updatedAt: now }).where(eq(schema.classLesson.id, target.id))
   } else {
     // 新开一节、今天还没有，或者点名的那一节已经没了（别的老师清掉了）—— 最后这种也照新开处理，
-    // 老师手上的题号不至于白填
+    // 老师手上的题号不至于白填。从课件发的记下是哪一节；那一节恰好被删了就不记，课照样布置
+    const [section] =
+      coursewareSectionId === undefined
+        ? []
+        : await db
+            .select({ id: schema.coursewareChapter.id })
+            .from(schema.coursewareChapter)
+            .where(and(eq(schema.coursewareChapter.id, coursewareSectionId), isNotNull(schema.coursewareChapter.parentId)))
+            .limit(1)
     await db.insert(schema.classLesson).values({
+      coursewareSectionId: section?.id ?? null,
       className,
       day,
       problemIds,

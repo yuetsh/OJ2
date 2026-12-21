@@ -1353,6 +1353,13 @@ export const classLesson = pgTable(
      * 都是写代码。写入侧按 lessonModeSchema 校验过
      */
     mode: text().$type<LessonMode>().notNull().default('code'),
+    /**
+     * 从课件的哪一节发出来的（课件目录、放映页的「布置」，设计 docs/specs/2026-12-18-courseware-design.md 第 12 节），
+     * 别处布置的为 null。之后在任务页「改」这一节不换它，和 createdBy 一样认第一次。
+     * **不挂外键**：课件那几张表定了不让别的表指向它们（0053），板块下线时一份 drop 迁移就能拆干净；
+     * 节删了这里留着一个对不上的 id，读的时候 left join 不到，当作没有来源
+     */
+    coursewareSectionId: integer('courseware_section_id'),
     /** 这一节第一次布置的老师，别的老师「改」也不换（和 createdAt 一样）。任务页上写「HH:mm 谁 布置」 */
     createdBy: integer('created_by').notNull(),
     /**

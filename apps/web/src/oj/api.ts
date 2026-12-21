@@ -185,9 +185,16 @@ export function getClassLesson(className?: string) {
 
 /**
  * 给这个班布置今天的一节课，空数组 = 清掉这一节。`lessonId` 为 null 是今天新开一节
- * （一个班一天可以上几节内容不同的课），否则改那一节
+ * （一个班一天可以上几节内容不同的课），否则改那一节。从课件发的带上是哪一节（只在新开时记）
  */
-export function setClassLesson(className: string, problemDisplayIds: string[], language: LessonLanguage | null, mode: LessonMode, lessonId: number | null) {
+export function setClassLesson(
+  className: string,
+  problemDisplayIds: string[],
+  language: LessonLanguage | null,
+  mode: LessonMode,
+  lessonId: number | null,
+  coursewareSectionId?: number,
+) {
   return call('PUT /task/lesson', {
     body: {
       className,
@@ -195,6 +202,7 @@ export function setClassLesson(className: string, problemDisplayIds: string[], l
       language,
       mode,
       ...(lessonId === null ? { newLesson: true } : { lessonId }),
+      ...(coursewareSectionId === undefined ? {} : { coursewareSectionId }),
     },
   })
 }
