@@ -418,7 +418,7 @@ function typeName(type: ExerciseType) {
         </n-form-item>
 
         <n-form-item label="顺序">
-          <n-input-number v-model:value="formOrder" :min="0" style="width: 100px" />
+          <n-input-number :value="formOrder" @update:value="(v) => (formOrder = v ?? formOrder)" :min="0" style="width: 100px" />
         </n-form-item>
 
         <template v-if="formType === 'mcq'">

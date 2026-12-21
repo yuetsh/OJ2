@@ -59,6 +59,8 @@ const theme = useThemeVars()
 const isCreate = computed(() => !props.problemID)
 
 const RUNNABLE: RunnableLanguage[] = ['Python', 'C', 'C++']
+// n-checkbox-group 回的是 (string | number)[]，收窄回语言
+const isRunnable = (v: string | number): v is RunnableLanguage => RUNNABLE.some((lang) => lang === v)
 
 // ---------------------------------------------------------------- 表单
 
@@ -1105,7 +1107,7 @@ onMounted(async () => {
         <template v-if="open.write">
           <div class="inlineRow">
             <span class="label rowLabel">能交的语言</span>
-            <n-checkbox-group v-model:value="form.languages">
+            <n-checkbox-group :value="form.languages" @update:value="(v) => (form.languages = v.filter(isRunnable))">
               <n-space>
                 <n-checkbox v-for="lang in RUNNABLE" :key="lang" :value="lang" :label="lang" />
               </n-space>
@@ -1298,13 +1300,27 @@ onMounted(async () => {
             </label>
             <label class="inlineRow">
               <span class="label">时间限制</span>
-              <n-input-number v-model:value="form.timeLimit" :min="1" :max="60000" :show-button="false" style="width: 110px">
+              <n-input-number
+                :value="form.timeLimit"
+                @update:value="(v) => (form.timeLimit = v ?? form.timeLimit)"
+                :min="1"
+                :max="60000"
+                :show-button="false"
+                style="width: 110px"
+              >
                 <template #suffix>毫秒</template>
               </n-input-number>
             </label>
             <label class="inlineRow">
               <span class="label">内存限制</span>
-              <n-input-number v-model:value="form.memoryLimit" :min="1" :max="1024" :show-button="false" style="width: 96px">
+              <n-input-number
+                :value="form.memoryLimit"
+                @update:value="(v) => (form.memoryLimit = v ?? form.memoryLimit)"
+                :min="1"
+                :max="1024"
+                :show-button="false"
+                style="width: 96px"
+              >
                 <template #suffix>MB</template>
               </n-input-number>
             </label>

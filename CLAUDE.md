@@ -56,17 +56,23 @@ cd apps/web && bun run type-check             # 前端类型检查（单跑只�
 - 格式化只管代码：`.md` / `.yml` / `.json` / `.toml` 在 `fmt.ignorePatterns` 里排掉了
   （文档的中文表格、compose 的逐行注释是手排的），`src/db/meta/` 快照和 unplugin 的两个
   `.d.ts` 也排掉了。
-- **`run.tasks` 里一律经 `bun run <脚本>` 调**，不直接写 `tsc`：任务定义在根包，PATH 是根目录
-  的 `node_modules/.bin`，直接写拿到的是根目录的 TS 5.9 而不是 `apps/api` 的 TS 7。
+- **`run.tasks` 里一律经 `bun run <脚本>` 调**，不直接写 `tsc`：命令只在各包的 `package.json`
+  写一份；前端那条还要带 `--runExternalCode`，漏了就是下面 ⚠️ 说的那种假通过。
 - 任务名不能和根 `package.json` 的脚本重名（Vite+ 直接报错），所以 `verify` 没有对应的
   `bun run` 脚本，用 `bunx vp run verify`。
 - 缓存在 `node_modules/.vite/task-cache`，按读到的文件内容做指纹；怀疑缓存不对时删掉它。
 - **改完代码顺手跑一下 `bun run fmt`**。
 
-⚠️ **前端类型检查只能走 `bun run type-check` 这个脚本。** 两条看起来等价的路子都会**静默
-通过**：`vue-tsc --noEmit -p tsconfig.json` 检查 0 个文件（那个 tsconfig 是 `files: []` +
-references 的壳，真正的配置在 `tsconfig.app.json`），而 `vite build` 根本不做类型检查。
-改完 .vue / .ts 别拿构建当验证。
+⚠️ **前端类型检查只能走 `bun run type-check` 这个脚本。** 它是 TypeScript 7.1 的 `tsc` +
+Vue 官方的 content mapper（`@vue/content-mapper`，取代了 vue-tsc），看起来等价的几条路子都不对：
+`tsc -p tsconfig.json` 检查 0 个文件（那个 tsconfig 是 `files: []` + references 的壳，真正的配置在
+`tsconfig.app.json`）；不加 `--runExternalCode` 时 mapper 被忽略，所有 `.vue` 都报「找不到模块」；
+`vite build` 根本不做类型检查。改完 .vue / .ts 别拿构建当验证。
+
+mapper 比 vue-tsc 严：组件没声明的属性、`v-model` 写回的类型（`n-input-number` 清空回 `null`、
+`n-checkbox-group` 回 `(string | number)[]`）都查。前者删掉多余属性，后者拆成
+`:value` + `@update:value` 自己收窄（现成写法：`(v) => (x = v ?? x)`、`v.filter(守卫)`），
+别加 `as`。它还在 4.0 alpha，钉的是精确版本，升级前先读它的 changelog。
 
 **不要写测试** —— 沿用上一代的项目约定。验证靠实跑：起服务、打接口、看结果。
 本机 Docker 全套都能起，实跑的成本比想象中低。

@@ -54,7 +54,7 @@ function save() {
     :title="candidates.length ? `今天还没交过的 ${candidates.length} 人里，谁请假了？` : '今天全班都交过题了'"
     style="width: 640px; max-width: calc(100vw - 32px)"
   >
-    <n-checkbox-group v-if="candidates.length" v-model:value="selected">
+    <n-checkbox-group v-if="candidates.length" :value="selected" @update:value="(v) => (selected = v.map(String))">
       <div v-for="section in sections" :key="section.label" class="leave-section">
         <div v-if="sections.length > 1 || unseen(section.students[0])" class="leave-head">
           {{ section.label }} {{ section.students.length }} 人

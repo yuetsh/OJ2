@@ -22,7 +22,7 @@ interface Props {
 }
 
 const { language = 'Python', fontSize = 20, height = '100%', readonly = false, placeholder = '', extraExtensions = [], completion } = defineProps<Props>()
-const code = defineModel<string>('value')
+const code = defineModel<string>('value', { required: true })
 
 const isDark = useDark()
 

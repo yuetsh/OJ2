@@ -20,7 +20,7 @@ const { height, codeLang = 'python' } = defineProps<{
   codeLang?: string
 }>()
 
-const modelValue = defineModel<string>('value')
+const modelValue = defineModel<string>('value', { required: true })
 
 const isDark = useDark()
 const message = useMessage()

@@ -342,7 +342,14 @@ onMounted(load)
               <n-radio-button v-for="m in DURATION_CHOICES" :key="m" :value="m">{{ m === 60 ? '1 小时' : `${m} 分钟` }}</n-radio-button>
               <n-radio-button value="custom">自己填</n-radio-button>
             </n-radio-group>
-            <n-input-number v-if="customDuration" v-model:value="durationMins" :min="1" :step="5" style="width: 130px">
+            <n-input-number
+              v-if="customDuration"
+              :value="durationMins"
+              @update:value="(v) => (durationMins = v ?? durationMins)"
+              :min="1"
+              :step="5"
+              style="width: 130px"
+            >
               <template #suffix>分钟</template>
             </n-input-number>
           </n-flex>

@@ -74,7 +74,8 @@ function save() {
         </n-radio-group>
         <n-input-number
           v-if="form.conditionType === 'problem_count'"
-          v-model:value="form.conditionValue"
+          :value="form.conditionValue"
+          @update:value="(v) => (form.conditionValue = v ?? form.conditionValue)"
           :min="1"
           :max="Math.max(1, problemsCount)"
           style="width: 110px"

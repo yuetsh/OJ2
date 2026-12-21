@@ -428,7 +428,14 @@ onMounted(async () => {
             </label>
             <label class="field">
               <span class="label">内存限制</span>
-              <n-input-number v-model:value="form.memoryLimit" :min="1" :max="1024" :show-button="false" style="width: 110px">
+              <n-input-number
+                :value="form.memoryLimit"
+                @update:value="(v) => (form.memoryLimit = v ?? form.memoryLimit)"
+                :min="1"
+                :max="1024"
+                :show-button="false"
+                style="width: 110px"
+              >
                 <template #suffix>MB</template>
               </n-input-number>
             </label>

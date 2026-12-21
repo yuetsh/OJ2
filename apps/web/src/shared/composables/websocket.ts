@@ -347,7 +347,9 @@ export class BaseWebSocket<T extends WebSocketMessage = WebSocketMessage, C = ne
    */
   sendRaw(data: ArrayBuffer | Uint8Array) {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(data)
+      // TS 7.1 的 DOM lib 里 send 只收 ArrayBuffer 上的视图；Uint8Array 默认是
+      // Uint8Array<ArrayBufferLike>（含 SharedArrayBuffer）。Yjs 编出来的都是普通 ArrayBuffer
+      this.ws.send(data as ArrayBuffer | Uint8Array<ArrayBuffer>)
       return true
     }
     return false

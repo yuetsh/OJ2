@@ -19,5 +19,10 @@
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true
   },
-  "include": ["src/**/*.ts", "src/**/*.vue"]
+  "include": ["src/**/*.ts", "src/**/*.vue"],
+  // .vue 交给 Vue 官方的 TS 7.1 content mapper 转成 TS 再检查（取代 vue-tsc）。
+  // tsc 不加 --runExternalCode 会**静默忽略**它、把所有 .vue 当成找不到的模块，所以只认
+  // `bun run type-check`。mapper 是 `node start.js` 起的子进程，跑检查的机器上要有 node。
+  // include 限定在自己的源码：依赖包里编译好的 .vue 走它旁边的 .d.ts，不重新映射
+  "contentMappers": [{ "package": "@vue/content-mapper", "include": ["src/**/*"] }]
 }

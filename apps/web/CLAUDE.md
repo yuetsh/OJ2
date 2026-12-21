@@ -34,9 +34,11 @@ bun run type-check     # 类型检查。改完 .vue / .ts 必须跑这个
 bun run build          # 生产构建
 ```
 
-⚠️ **验证只认 `bun run type-check`。** `vue-tsc --noEmit -p tsconfig.json` 会**静默
-通过**——那个 tsconfig 是 `files: []` + references 的壳，真正的配置在
-`tsconfig.app.json`（0.2 秒跑完就是没在检查的信号）；`vite build` 也不做类型检查。
+⚠️ **验证只认 `bun run type-check`**（TS 7.1 `tsc --runExternalCode` + `@vue/content-mapper`，
+配置在 `tsconfig.app.json` 的 `contentMappers`）。`tsc -p tsconfig.json` 会**静默通过**——那个
+tsconfig 是 `files: []` + references 的壳；漏了 `--runExternalCode` 则所有 `.vue` 都「找不到模块」；
+`vite build` 也不做类型检查。mapper 是 `node` 起的子进程，跑检查的机器要有 node。
+它比 vue-tsc 严在哪、报了怎么改，见根目录 `CLAUDE.md`。
 
 不写测试（沿用项目约定），验证靠实跑。格式化（`bun fmt`）和 lint（Vite+）的**脚本在仓库根目录**
 （`cd ../.. && bun run fmt` / `bun run lint`，一把把后端、契约、前端全过一遍），配置在

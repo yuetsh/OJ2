@@ -15,7 +15,7 @@ interface Props {
   minHeight?: number
 }
 
-const rawHtml = defineModel<string>('value')
+const rawHtml = defineModel<string>('value', { required: true })
 
 const { title, minHeight = 0, simple = false, compact = false, mini = false } = defineProps<Props>()
 

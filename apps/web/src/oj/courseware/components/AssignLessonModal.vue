@@ -115,7 +115,7 @@ function openTask() {
           </div>
         </n-form-item>
         <n-form-item label="题目">
-          <n-checkbox-group v-model:value="chosen">
+          <n-checkbox-group :value="chosen" @update:value="(v) => (chosen = v.map(String))">
             <div class="problems">
               <n-checkbox v-for="p in section.problems" :key="p.id" :value="p.displayId">
                 <span class="problemId">{{ p.displayId }}</span>

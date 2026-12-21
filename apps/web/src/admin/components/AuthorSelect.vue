@@ -11,7 +11,7 @@ interface Props {
 
 const { all = false } = defineProps<Props>()
 
-const author = defineModel<string>('value')
+const author = defineModel<string>('value', { required: true })
 
 const authorOptions = ref([{ label: '全部', value: '' }])
 

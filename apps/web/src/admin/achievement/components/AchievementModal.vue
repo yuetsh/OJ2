@@ -140,7 +140,7 @@ async function save() {
               { label: '小于等于', value: 'lte' },
             ]"
           />
-          <n-input-number v-model:value="form.threshold" :min="0" />
+          <n-input-number :value="form.threshold" @update:value="(v) => (form.threshold = v ?? form.threshold)" :min="0" />
         </n-flex>
       </n-form-item>
       <n-form-item label="隐藏成就">
@@ -151,7 +151,7 @@ async function save() {
         <n-switch v-model:value="form.visible" />
       </n-form-item>
       <n-form-item label="排序">
-        <n-input-number v-model:value="form.order" />
+        <n-input-number :value="form.order" @update:value="(v) => (form.order = v ?? form.order)" />
       </n-form-item>
     </n-form>
     <template #footer>

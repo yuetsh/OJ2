@@ -53,7 +53,7 @@ const {
   collab = true,
   sqlTables = [],
 } = defineProps<Props>()
-const code = defineModel<string>('value')
+const code = defineModel<string>('value', { required: true })
 
 const langExtension = computed(() => languageExtension(language))
 

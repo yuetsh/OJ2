@@ -42,9 +42,8 @@ export default defineConfig({
    */
   run: {
     tasks: {
-      // 一律经 `bun run <脚本>` 调，不直接写 tsc：任务定义在根包里，PATH 是根目录的
-      // node_modules/.bin，直接写 tsc 拿到的是根目录的 TS 5.9 而不是 apps/api 的 TS 7，
-      // 报一堆假错（实测）。经脚本走，用的是各包自己的依赖，命令也只在 package.json 写一份
+      // 一律经 `bun run <脚本>` 调，不直接写 tsc：命令只在各包的 package.json 写一份，
+      // 前端那条还得带 --runExternalCode，漏了 content mapper 不跑、.vue 全部找不到
       'typecheck:api': { command: 'bun run typecheck', cwd: 'apps/api' },
       'typecheck:web': { command: 'bun run type-check', cwd: 'apps/web' },
       'check:routes': { command: 'bun run check:routes', cwd: 'apps/api' },

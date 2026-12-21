@@ -385,7 +385,16 @@ onMounted(() => {
         <n-text v-else depth="3" class="small">至少两个标签、训练和最后考都有数据，才算得出来</n-text>
         <div class="row">
           <label for="threshold" class="label">达标线</label>
-          <n-input-number id="threshold" v-model:value="form.threshold" :min="1" :max="100" :show-button="false" size="small" class="threshold">
+          <n-input-number
+            id="threshold"
+            :value="form.threshold"
+            @update:value="(v) => (form.threshold = v ?? form.threshold)"
+            :min="1"
+            :max="100"
+            :show-button="false"
+            size="small"
+            class="threshold"
+          >
             <template #suffix>%</template>
           </n-input-number>
           <n-button v-if="trialDebounced && form.threshold !== trialDebounced.suggest" size="small" @click="form.threshold = trialDebounced.suggest">

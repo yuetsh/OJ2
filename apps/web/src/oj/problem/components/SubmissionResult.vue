@@ -190,7 +190,7 @@ const header = computed(() => {
   if (!submission) return null
   const status = JUDGE_STATUS[submission.result]
   if (submission.result === SubmissionStatus.pending || submission.result === SubmissionStatus.judging || submission.result === SubmissionStatus.submitting) {
-    return { kind: 'pending' as const, title: status.title, sub: '', progress: null }
+    return { kind: 'pending' as const, title: status.title, progress: null }
   }
   // 每组对没对：一排方块代替进度条（设计稿「测试点亮起来」），全对也画
   const cases = submission.caseSummary?.results ?? null
@@ -198,7 +198,6 @@ const header = computed(() => {
     return {
       kind: 'success' as const,
       title: status.title,
-      sub: '所有测试点都对了',
       progress: null,
       cases,
     }
@@ -207,8 +206,6 @@ const header = computed(() => {
     return {
       kind: status.type,
       title: status.title,
-      // 和提交列表右栏同一句，「题目里的」是为了和测试点的编号分开
-      sub: `题目里的例子 ${(failedOnSample.value.index ?? 0) + 1} 就错了`,
       progress: null,
       cases,
     }
@@ -217,7 +214,6 @@ const header = computed(() => {
   return {
     kind: status.type,
     title: status.title,
-    sub: partial ? `通过 ${partial.passed}/${partial.total} 个测试点` : '',
     progress: partial,
     cases,
   }
@@ -344,7 +340,6 @@ const columns: DataTableColumn<JudgeCaseResult>[] = [
         :key="submission.id"
         :kind="header.kind"
         :title="header.title"
-        :sub="header.sub"
         :progress="header.progress"
         :cases="header.cases"
         :animate="animateCases"
