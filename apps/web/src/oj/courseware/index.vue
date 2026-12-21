@@ -11,10 +11,12 @@ import AssignLessonModal from './components/AssignLessonModal.vue'
 
 /**
  * 课件目录页（设计第 6 节）：顶上一排标签列出没归档的教材，默认打开这位老师上次看的那本；
- * 下面是章 → 节，每一节排成对齐的三列：节名 | 课件 | 练习（设计第 6 节）。
- * - 课件：带播放图标的按钮，点了进放映页，默认不全屏（细栏上有全屏按钮）；空节写「待上传」、整行标灰。
- * - 练习：节里挂了题的，右边一块浅底面板，题目一行一道（点开在新标签看题面）、「布置」直接发成课堂任务（第 11 节），
- *   底下写着这一节最近发给过哪些班（第 12 节）。和课件分在两列，不再挤在一堆（2026-12-21 改版）。
+ * 下面是章 → 节，每一节左右两栏（设计第 6 节，2026-12-21 改版）：
+ * - 左：节名，底下是课件按钮，点了进放映页，默认不全屏（细栏上有全屏按钮）。课件名和节名一样时按钮只写「放映」，
+ *   不一样才写课件名；一节挂了几个就竖着排几个。没课件写「课件待上传」。
+ * - 右：节里挂了题的，一块浅底练习面板。头一行是题数、这一节最近发给过哪些班（第 12 节）和「布置」（第 11 节）；
+ *   下面题目排成定宽的几列（点开在新标签看题面），题多也只占两三行。
+ * 课件和题都没有的节整行标灰压成一行。
  */
 const theme = useThemeVars()
 const router = useRouter()
@@ -43,6 +45,11 @@ watch(bookId, (id) => {
   storage.set(STORAGE_KEY.COURSEWARE_BOOK, id)
   void loadOutline(id)
 })
+
+/** 课件名和节名一样（绝大多数是这样）就不再写一遍 */
+function itemLabel(item: CoursewareItem, section: CoursewareSection) {
+  return item.title.trim() === section.title.trim() ? '放映' : item.title
+}
 
 function play(item: CoursewareItem, sectionId: number) {
   router.push({ name: 'courseware play', params: { coursewareID: item.id }, query: { book: bookId.value ?? undefined, section: sectionId } })
@@ -83,19 +90,26 @@ onMounted(async () => {
       <div v-else-if="outline" class="chapters">
         <section v-for="chapter in outline.chapters" :key="chapter.id" class="chapter">
           <h2 class="chapterTitle">{{ chapter.title }}</h2>
-          <div v-for="section in chapter.sections" :key="section.id" class="section" :class="{ empty: !section.items.length }">
-            <div class="sectionTitle">{{ section.title }}</div>
-            <div class="items">
-              <button v-for="item in section.items" :key="item.id" class="item" :title="`放映：${item.title}`" @click="play(item, section.id)">
-                <Icon icon="ph:play-fill" width="14" class="playIcon" />
-                <span class="itemTitle">{{ item.title }}</span>
-              </button>
-              <span v-if="!section.items.length" class="pending">待上传</span>
+          <div v-for="section in chapter.sections" :key="section.id" class="section" :class="{ empty: !section.items.length && !section.problems.length }">
+            <div class="lesson">
+              <div class="sectionTitle">{{ section.title }}</div>
+              <div v-if="section.items.length" class="items">
+                <button v-for="item in section.items" :key="item.id" class="item" :title="`放映：${item.title}`" @click="play(item, section.id)">
+                  <Icon icon="ph:play-fill" width="12" class="playIcon" />
+                  <span class="itemTitle">{{ itemLabel(item, section) }}</span>
+                </button>
+              </div>
+              <span v-else class="pending">课件待上传</span>
             </div>
             <div v-if="section.problems.length" class="practice">
               <div class="practiceHead">
-                <span class="practiceLabel">练习 · {{ section.problems.length }} 道</span>
-                <n-button size="tiny" secondary type="primary" @click="assign(section)">布置</n-button>
+                <span class="practiceLabel">练习 {{ section.problems.length }} 道</span>
+                <span v-if="section.assigned.length" class="assigned">
+                  <Icon icon="ph:check-circle" width="14" class="assignedIcon" />
+                  已发
+                  <span v-for="a in section.assigned" :key="a.className" class="assignedClass">{{ classLabel(a.className) }} {{ a.day.slice(5) }}</span>
+                </span>
+                <n-button size="tiny" secondary type="primary" class="assignButton" @click="assign(section)">布置</n-button>
               </div>
               <ul class="problems">
                 <li v-for="p in section.problems" :key="p.id">
@@ -110,10 +124,6 @@ onMounted(async () => {
                   </RouterLink>
                 </li>
               </ul>
-              <div v-if="section.assigned.length" class="assigned">
-                <span class="assignedLabel">已发</span>
-                <span v-for="a in section.assigned" :key="a.className" class="assignedClass">{{ classLabel(a.className) }} {{ a.day.slice(5) }}</span>
-              </div>
             </div>
           </div>
         </section>
@@ -157,41 +167,61 @@ onMounted(async () => {
   font-size: 17px;
 }
 
-/* 三列对齐：节名 | 课件 | 练习。每一节都排在同样的位置上，课件和题目不再挤在一堆 */
+/* 两列：左边「这一节讲什么」（节名 + 课件），右边「讲完练什么」（练习面板）。
+   节名列定宽，所有节的练习面板左边缘对齐；面板吃满剩下的宽度，题目排成几列，
+   八九道题也只占两三行，一本书不会被拉得很长 */
 .section {
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr) 340px;
-  gap: 16px;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 24px;
   align-items: start;
-  padding: 14px 4px;
+  padding: 16px 4px;
   border-bottom: 1px solid v-bind('theme.dividerColor');
 }
 
+.lesson {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
 .sectionTitle {
-  padding-top: 6px;
+  font-size: 15px;
   font-weight: 500;
-}
-
-.section.empty {
-  padding-top: 8px;
-  padding-bottom: 8px;
-}
-
-.section.empty .sectionTitle {
-  padding-top: 0;
-  color: v-bind('theme.textColor3');
-  font-weight: normal;
+  line-height: 1.5;
 }
 
 .pending {
   color: v-bind('theme.textColor3');
-  font-size: var(--oj-fs-sec);
+  font-size: 13px;
 }
 
+/* 课件和题都没有的节：压成一行灰字，不占地方 */
+.section.empty {
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+.section.empty .lesson {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.section.empty .sectionTitle {
+  color: v-bind('theme.textColor3');
+  font-weight: normal;
+}
+
+/* 一节几个课件就竖着排几个；课件名和节名一样时只写「放映」 */
 .items {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: 100%;
 }
 
 .item {
@@ -199,22 +229,24 @@ onMounted(async () => {
   align-items: center;
   gap: 8px;
   max-width: 100%;
-  padding: 6px 14px 6px 8px;
+  padding: 4px 14px 4px 5px;
   border: 1px solid v-bind('theme.borderColor');
-  border-radius: var(--oj-radius);
+  border-radius: 999px;
   background: v-bind('theme.cardColor');
   color: inherit;
   font: inherit;
+  font-size: var(--oj-fs-sec);
   cursor: pointer;
   transition:
     border-color 0.15s,
-    color 0.15s;
+    color 0.15s,
+    background-color 0.15s;
 }
 
 .playIcon {
   flex: none;
   box-sizing: content-box;
-  padding: 5px;
+  padding: 6px;
   border-radius: 50%;
   background: v-bind('theme.primaryColor');
   color: v-bind('theme.baseColor');
@@ -231,12 +263,12 @@ onMounted(async () => {
   color: v-bind('theme.primaryColor');
 }
 
-/* 练习是讲完之后的事，收在一块浅底的面板里，和课件分开 */
+/* 练习面板：浅底，头一行「练习 N 道 · 已发给哪些班 · 布置」，下面题目横排折行 */
 .practice {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px 12px 10px;
+  gap: 8px;
+  padding: 10px 14px 12px;
   border-radius: var(--oj-radius);
   background: v-bind('theme.actionColor');
   font-size: var(--oj-fs-sec);
@@ -245,34 +277,60 @@ onMounted(async () => {
 .practiceHead {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 12px;
+  min-height: 22px;
 }
 
 .practiceLabel {
+  flex: none;
   color: v-bind('theme.textColor2');
   font-weight: 500;
 }
 
+.assigned {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  min-width: 0;
+  color: v-bind('theme.textColor3');
+  font-size: 13px;
+}
+
+.assignedIcon {
+  color: v-bind('theme.successColor');
+}
+
+.assignButton {
+  flex: none;
+  margin-left: auto;
+}
+
+/* 定宽多列网格：题号一列列对齐，比顺着折行好扫 */
 .problems {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 4px 20px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+.problems li {
+  min-width: 0;
+}
+
 .problem {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
-  color: v-bind('theme.textColor2');
+  color: v-bind('theme.textColor1');
   text-decoration: none;
 }
 
 .problemId {
   flex: none;
-  min-width: 3em;
+  min-width: 2.6em;
   color: v-bind('theme.textColor3');
   font-variant-numeric: tabular-nums;
 }
@@ -288,27 +346,10 @@ onMounted(async () => {
   color: v-bind('theme.primaryColor');
 }
 
-.assigned {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 10px;
-  padding-top: 6px;
-  border-top: 1px dashed v-bind('theme.dividerColor');
-  color: v-bind('theme.textColor3');
-  font-size: 13px;
-}
-
-.assignedLabel {
-  color: v-bind('theme.successColor');
-}
-
 @media (max-width: 900px) {
   .section {
     grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-  }
-  .sectionTitle {
-    padding-top: 0;
+    gap: 10px;
   }
 }
 </style>
