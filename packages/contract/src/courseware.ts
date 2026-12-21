@@ -96,6 +96,15 @@ export const adminCoursewareSchema = z.object({
   updatedAt: z.string(),
 })
 
+/**
+ * 磁盘上没有课件在用的旧文件（重新上传、删课件之后留下的），后台「清理旧文件」用。
+ * 查的时候是能删多少，删的时候是删了多少（设计第 13 节）
+ */
+export const coursewareOrphanFilesSchema = z.object({
+  count: z.number().int(),
+  bytes: z.number().int(),
+})
+
 export const updateCoursewareRequestSchema = z.object({
   title: z.string().trim().min(1).max(COURSEWARE_TITLE_MAX),
   description: z.string().max(2000),
@@ -194,6 +203,7 @@ export type CoursewareIssue = z.infer<typeof coursewareIssueSchema>
 export type CoursewareCompat = z.infer<typeof coursewareCompatSchema>
 export type CoursewareUsage = z.infer<typeof coursewareUsageSchema>
 export type AdminCourseware = z.infer<typeof adminCoursewareSchema>
+export type CoursewareOrphanFiles = z.infer<typeof coursewareOrphanFilesSchema>
 export type UpdateCoursewareRequest = z.infer<typeof updateCoursewareRequestSchema>
 export type CoursewareBook = z.infer<typeof coursewareBookSchema>
 export type SaveCoursewareBookRequest = z.infer<typeof saveCoursewareBookRequestSchema>
@@ -230,6 +240,12 @@ export interface CoursewareEndpoints {
   'POST /admin/coursewares/:id/file': { body: FormData; response: AdminCourseware }
   /** 删课件连同所有节里的引用（前端先列出被哪几节引用、确认后再删） */
   'DELETE /admin/coursewares/:id': { response: null }
+  /**
+   * 清理旧文件：GET 看能删多少，DELETE 真删、回删了多少。只删一天没动过的。路径不放在 /coursewares/ 下面：
+   * 会和 /coursewares/:id 撞。只看这一边的磁盘，删掉的由 Syncthing 同步到另一边
+   */
+  'GET /admin/courseware-orphan-files': { response: CoursewareOrphanFiles }
+  'DELETE /admin/courseware-orphan-files': { response: CoursewareOrphanFiles }
 
   'GET /admin/courseware-books': { response: CoursewareBook[] }
   'POST /admin/courseware-books': { body: SaveCoursewareBookRequest; response: CoursewareBook }

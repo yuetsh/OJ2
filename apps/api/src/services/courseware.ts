@@ -9,7 +9,7 @@
  * （例如 OpenMAIC 的互动场景）既不降级也不检测，这是设计 5.3 里写明的已知盲区。
  */
 import { createHash, randomBytes } from 'node:crypto'
-import { mkdir, rename, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, rename, stat, unlink, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import type { CoursewareCompat, CoursewareDownlevel, CoursewareIssue, CoursewareRefs } from '@oj2/contract'
@@ -429,14 +429,71 @@ export function coursewarePath(hash: string) {
 /**
  * 文件名就是内容的 sha256，写了就不再改：已经有了就不写。先写同目录下的临时文件再改名，
  * Syncthing 不会把写了一半的文件同步到机房。
+ *
+ * 已经有了的（删掉的课件又传了一遍、两个课件内容一样）把修改时间刷成现在：清理旧文件只删一天没动过的
+ * （见 orphanCoursewareFiles），刷过之后，正在清理的那一下就不会把它当成没人用的删掉
  */
 export async function storeCoursewareFile(bytes: Uint8Array) {
   const hash = sha256(bytes)
   const path = coursewarePath(hash)
-  if (await stat(path).catch(() => null)) return hash
+  if (await stat(path).catch(() => null)) {
+    const now = new Date()
+    await utimes(path, now, now).catch(() => {})
+    return hash
+  }
   await mkdir(config.coursewareDirectory, { recursive: true })
   const temp = join(config.coursewareDirectory, `.${hash}.${randomBytes(4).toString('hex')}.tmp`)
   await writeFile(temp, bytes)
   await rename(temp, path)
   return hash
+}
+
+// ---------------------------------------------------------------- 清理旧文件（设计第 13 节）
+
+/** 后端自己写的两种文件：课件本身，和写到一半断掉留下的临时文件（storeCoursewareFile 的命名）。别的一律不碰（Syncthing 的 .stfolder、.syncthing.*.tmp） */
+const COURSEWARE_FILE = /^([0-9a-f]{64})\.html$/
+const COURSEWARE_TEMP = /^\.[0-9a-f]{64}\.[0-9a-f]{8}\.tmp$/
+/**
+ * 只删这么久没动过的：上传是先落盘、再往库里插记录，刚写的文件在插记录之前看着也是「没人用」。
+ * 一天远远盖过这段空档，也盖过 Syncthing 把另一边刚传的同步过来的时间
+ */
+export const COURSEWARE_ORPHAN_GRACE_MS = 24 * 3600 * 1000
+
+/**
+ * 磁盘上没有课件在用的文件：库里所有课件的原文件和放映用文件之外的、超过一天没动过的。
+ * `referenced` 要在读目录**之前**查好：之后才插进库的那条，它的文件一定是刚写或刚刷过时间的，不会被算进来
+ */
+export async function orphanCoursewareFiles(referenced: Set<string>) {
+  const names = await readdir(config.coursewareDirectory).catch(() => [] as string[])
+  const cutoff = Date.now() - COURSEWARE_ORPHAN_GRACE_MS
+  const orphans: { name: string; size: number }[] = []
+  for (const name of names) {
+    const hash = COURSEWARE_FILE.exec(name)?.[1]
+    if (hash ? referenced.has(hash) : !COURSEWARE_TEMP.test(name)) continue
+    const info = await stat(join(config.coursewareDirectory, name)).catch(() => null)
+    if (info?.isFile() && info.mtimeMs < cutoff) orphans.push({ name, size: info.size })
+  }
+  return orphans
+}
+
+/** 删掉这些文件。删之前再看一眼修改时间：扫完到删之间有人传了同样内容的课件，文件时间会被刷新，就留着 */
+export async function removeCoursewareFiles(files: { name: string }[]) {
+  const cutoff = Date.now() - COURSEWARE_ORPHAN_GRACE_MS
+  let count = 0
+  let bytes = 0
+  for (const { name } of files) {
+    const path = join(config.coursewareDirectory, name)
+    const info = await stat(path).catch(() => null)
+    if (!info || info.mtimeMs >= cutoff) continue
+    if (
+      await unlink(path).then(
+        () => true,
+        () => false,
+      )
+    ) {
+      count++
+      bytes += info.size
+    }
+  }
+  return { count, bytes }
 }

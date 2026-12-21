@@ -841,6 +841,14 @@ export function deleteCourseware(id: number) {
   return call('DELETE /admin/coursewares/:id', { path: { id } })
 }
 
+export function getCoursewareOrphanFiles() {
+  return call('GET /admin/courseware-orphan-files')
+}
+
+export function removeCoursewareOrphanFiles() {
+  return call('DELETE /admin/courseware-orphan-files')
+}
+
 export function getAdminCoursewareBooks() {
   return call('GET /admin/courseware-books')
 }

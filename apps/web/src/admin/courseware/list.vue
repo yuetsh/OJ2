@@ -6,7 +6,15 @@ import UserName from 'shared/components/UserName.vue'
 import { errorMessage } from 'utils/api'
 import { parseTime } from 'utils/functions'
 import PageHeader from '../components/PageHeader.vue'
-import { deleteCourseware, getAdminCoursewares, reuploadCourseware, updateCourseware, uploadCourseware } from '../api'
+import {
+  deleteCourseware,
+  getAdminCoursewares,
+  getCoursewareOrphanFiles,
+  removeCoursewareOrphanFiles,
+  reuploadCourseware,
+  updateCourseware,
+  uploadCourseware,
+} from '../api'
 import CoursewareChecks from './components/CoursewareChecks.vue'
 import CoursewareNav from './components/CoursewareNav.vue'
 import CoursewareRequirements from './components/CoursewareRequirements.vue'
@@ -14,6 +22,7 @@ import CoursewareRequirements from './components/CoursewareRequirements.vue'
 /**
  * 后台课件库（设计第 6 节）：所有课件一张表，显示标题、大小、检查结果、被哪几节引用、更新时间；
  * 可以上传、重新上传、改标题、删除、预览（预览走前台放映页，和课上放的是同一条路）。
+ * 「清理旧文件」删掉重新上传、删课件之后留在磁盘上没人用的文件（设计第 13 节）。
  */
 const router = useRouter()
 const message = useMessage()
@@ -178,6 +187,36 @@ const columns: DataTableColumn<AdminCourseware>[] = [
   },
 ]
 
+const cleaning = ref(false)
+async function cleanOrphans() {
+  cleaning.value = true
+  try {
+    const found = await getCoursewareOrphanFiles()
+    if (!found.count) {
+      message.info('没有要清理的旧文件')
+      return
+    }
+    dialog.warning({
+      title: '清理旧文件',
+      content: `有 ${found.count} 个文件没有课件在用，共 ${size(found.bytes)}，删掉之后找不回来。`,
+      positiveText: '删掉',
+      negativeText: '算了',
+      onPositiveClick: async () => {
+        try {
+          const removed = await removeCoursewareOrphanFiles()
+          message.success(`删掉了 ${removed.count} 个，腾出 ${size(removed.bytes)}`)
+        } catch (err) {
+          message.error(errorMessage(err))
+        }
+      },
+    })
+  } catch (err) {
+    message.error(errorMessage(err))
+  } finally {
+    cleaning.value = false
+  }
+}
+
 onMounted(load)
 </script>
 
@@ -187,6 +226,7 @@ onMounted(load)
       <CoursewareNav />
     </template>
     <template #actions>
+      <n-button :loading="cleaning" @click="cleanOrphans">清理旧文件</n-button>
       <n-button type="primary" :loading="uploading" @click="pick(null)">上传课件</n-button>
     </template>
   </PageHeader>

@@ -17,7 +17,7 @@ import { requireTeacher, type AppEnv } from '../../auth/middleware'
 import { db, schema } from '../../db'
 import { endpoints } from '../../endpoint'
 import { failure, parseBody } from '../../http'
-import { processCourseware, storeCoursewareFile } from '../../services/courseware'
+import { orphanCoursewareFiles, processCourseware, removeCoursewareFiles, storeCoursewareFile } from '../../services/courseware'
 import { listBooks, loadCoursewares, loadOutline, serializeBook } from '../../services/courseware-outline'
 import { resolveLessonProblems } from '../../services/lesson'
 import { queryInteger } from '../helpers'
@@ -95,7 +95,7 @@ route('PUT /admin/coursewares/:id', requireTeacher, async (c, ok) => {
 
 /**
  * 重新上传：换掉文件、更新 sha256 和时间，标题不动，所有引用处一起更新（设计第 3 节）。
- * 不留历史版本；旧文件留在磁盘上，以后统一清理（设计 4.1）
+ * 不留历史版本；旧文件留在磁盘上，在「清理旧文件」里删（下面，设计第 13 节）
  */
 route('POST /admin/coursewares/:id/file', requireTeacher, async (c, ok) => {
   const id = idParam(c)
@@ -113,7 +113,7 @@ route('POST /admin/coursewares/:id/file', requireTeacher, async (c, ok) => {
 })
 
 route('DELETE /admin/coursewares/:id', requireTeacher, async (c, ok) => {
-  // 节里的引用跟着没（courseware_section_item.courseware_id CASCADE）；文件留在磁盘上，以后统一清理
+  // 节里的引用跟着没（courseware_section_item.courseware_id CASCADE）；文件留在磁盘上，在「清理旧文件」里删
   const deleted = await db
     .delete(schema.courseware)
     .where(eq(schema.courseware.id, idParam(c)))
@@ -121,6 +121,25 @@ route('DELETE /admin/coursewares/:id', requireTeacher, async (c, ok) => {
   if (!deleted.length) return failure(c, 404, 'courseware-not-found', '这个课件不存在')
   return ok(null)
 })
+
+// ---------------------------------------------------------------- 清理旧文件
+
+/**
+ * 重新上传、删课件都不删磁盘上的文件（设计 4.1），留下的在这里清（设计第 13 节）。
+ * 库里引用的要在读目录之前查好，理由见 orphanCoursewareFiles。两边连的是同一个库，所以在哪一边判「没人用」
+ * 结论都一样；删掉的由 Syncthing 同步到另一边
+ */
+async function findOrphans() {
+  const rows = await db.select({ original: schema.courseware.originalSha256, play: schema.courseware.playSha256 }).from(schema.courseware)
+  return orphanCoursewareFiles(new Set(rows.flatMap((r) => [r.original, r.play])))
+}
+
+route('GET /admin/courseware-orphan-files', requireTeacher, async (c, ok) => {
+  const orphans = await findOrphans()
+  return ok({ count: orphans.length, bytes: orphans.reduce((n, f) => n + f.size, 0) })
+})
+
+route('DELETE /admin/courseware-orphan-files', requireTeacher, async (c, ok) => ok(await removeCoursewareFiles(await findOrphans())))
 
 // ---------------------------------------------------------------- 教材
 
