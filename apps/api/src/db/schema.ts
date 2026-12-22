@@ -1977,6 +1977,8 @@ export const courseware = pgTable(
     refs: jsonb().notNull().$type<CoursewareRefs>(),
     downlevel: jsonb().notNull().$type<CoursewareDownlevel>(),
     compat: jsonb().notNull().$type<CoursewareCompat>(),
+    /** 学生能不能看（设计第 15 节）。默认不能，老师讲完课再打开 */
+    studentVisible: boolean('student_visible').default(false).notNull(),
     /** 最近一次上传文件的人（重新上传会换成那个人） */
     uploadedById: integer('uploaded_by_id').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull(),
@@ -2049,6 +2051,36 @@ export const coursewareSectionProblem = pgTable(
       columns: [table.problemId],
       foreignColumns: [problem.id],
       name: 'courseware_section_problem_problem_id_fk_problem_id',
+    }).onDelete('cascade'),
+  ],
+)
+
+/**
+ * 这一节对应哪几课自学课（设计第 15 节）：学生学那一课时能打开这一节「学生可看」的课件。
+ * 两头都 CASCADE，理由同上：只是个对应关系，不是学生学过什么的证据。
+ */
+export const coursewareSectionTutorial = pgTable(
+  'courseware_section_tutorial',
+  {
+    sectionId: integer('section_id').notNull(),
+    tutorialId: integer('tutorial_id').notNull(),
+    order: integer().notNull(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.sectionId, table.tutorialId],
+      name: 'courseware_section_tutorial_pkey',
+    }),
+    index('courseware_section_tutorial_tutorial_id_idx').on(table.tutorialId),
+    foreignKey({
+      columns: [table.sectionId],
+      foreignColumns: [coursewareChapter.id],
+      name: 'courseware_section_tutorial_section_id_fk_courseware_chapter_id',
+    }).onDelete('cascade'),
+    foreignKey({
+      columns: [table.tutorialId],
+      foreignColumns: [tutorial.id],
+      name: 'courseware_section_tutorial_tutorial_id_fk_tutorial_id',
     }).onDelete('cascade'),
   ],
 )

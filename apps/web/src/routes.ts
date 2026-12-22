@@ -83,7 +83,8 @@ export const ojs: RouteRecordRaw = {
       component: () => import('oj/task/index.vue'),
       meta: { requiresAuth: true, requiresTeacherAdmin: true },
     },
-    // 课件：只给老师（设计 docs/specs/2026-12-18-courseware-design.md）。放映页盖住整个页面，不另起布局
+    // 课件：目录只给老师（设计 docs/specs/2026-12-18-courseware-design.md）。放映页盖住整个页面，不另起布局；
+    // 学生也进得来，没打开「学生可看」的课件由后端拦（设计第 15 节）
     {
       path: 'courseware',
       name: 'coursewares',
@@ -95,7 +96,7 @@ export const ojs: RouteRecordRaw = {
       name: 'courseware play',
       component: () => import('oj/courseware/play.vue'),
       props: true,
-      meta: { requiresAuth: true, requiresTeacherAdmin: true },
+      meta: { requiresAuth: true },
     },
     {
       path: 'statistics',

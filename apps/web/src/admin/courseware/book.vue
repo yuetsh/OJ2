@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
 import type { AdminCourseware, CoursewareBook, CoursewareOutline, LessonLanguage, LessonMode, SaveCoursewareOutlineRequest } from '@oj2/contract'
-import { COURSEWARE_MAX_BYTES, COURSEWARE_MAX_ITEMS, COURSEWARE_MAX_PROBLEMS, COURSEWARE_TITLE_MAX, displayName } from '@oj2/contract'
+import { COURSEWARE_MAX_BYTES, COURSEWARE_MAX_ITEMS, COURSEWARE_MAX_PROBLEMS, COURSEWARE_MAX_TUTORIALS, COURSEWARE_TITLE_MAX, displayName } from '@oj2/contract'
+import { getTutorials } from 'oj/api'
+import VisibleSwitch from 'oj/courseware/components/VisibleSwitch.vue'
+import { splitTitle } from 'oj/learn/utils'
 import ProblemPicker from 'oj/task/components/ProblemPicker.vue'
 import { useUserStore } from 'shared/store/user'
 import { errorMessage } from 'utils/api'
@@ -26,8 +29,8 @@ import { parseOutline } from './outline'
  * 节里还可以挂讲完要练的题（选题弹框挑），上课时一键发成课堂任务（设计第 11 节）。
  *
  * 课件就在它所在的那一节里管，没有单独的课件库（设计第 14 节）：一个课件只属于一节，一节可以有几个，也可以没有。
- * - 上传、换文件、改名、删除：马上生效。上传要挂到节上，所以顺手把整本目录存一次。
- * - 章节的标题和顺序、课件挪到别的节、挂的题：改完点「保存」才生效，整本只有这一个「保存」。
+ * - 上传、换文件、改名、删除、「学生可看」：马上生效。上传要挂到节上，所以顺手把整本目录存一次。
+ * - 章节的标题和顺序、课件挪到别的节、挂的题、对应的自学课（设计第 15 节）：改完点「保存」才生效，整本只有这一个「保存」。
  * - 删章、删节：里面的课件等目录存好了再一起删，保存之前都能反悔。
  */
 const props = defineProps<{ bookID: string }>()
@@ -46,12 +49,18 @@ interface ProblemState {
   id: string
   title?: string
 }
+interface TutorialState {
+  id: number
+  title: string
+}
 interface SectionState {
   key: number
   id?: number
   title: string
   items: ItemState[]
   problems: ProblemState[]
+  /** 对应的自学课 */
+  tutorials: TutorialState[]
 }
 interface ChapterState {
   key: number
@@ -65,6 +74,9 @@ const book = ref<CoursewareBook | null>(null)
 const chapters = ref<ChapterState[]>([])
 /** 课件的检查结果、大小这些，目录里没有，按 id 查 */
 const details = ref(new Map<number, AdminCourseware>())
+/** 能挂的自学课，按那门课的顺序 */
+const lessons = ref<TutorialState[]>([])
+const lessonOptions = computed(() => lessons.value.map((t, i) => ({ label: `第 ${i + 1} 课 ${splitTitle(t.title).kp}`, value: t.id })))
 const loading = ref(true)
 const saving = ref(false)
 const saved = ref('')
@@ -91,6 +103,7 @@ function fromOutline(outline: CoursewareOutline) {
       title: s.title,
       items: s.items.map((i) => ({ id: i.id, title: i.title })),
       problems: s.problems.map((p) => ({ id: p.displayId, title: p.title })),
+      tutorials: s.tutorials.map((t) => ({ id: t.id, title: t.title })),
     })),
   }))
   saved.value = JSON.stringify(toRequest())
@@ -101,7 +114,13 @@ function toRequest(): SaveCoursewareOutlineRequest {
     chapters: chapters.value.map((ch) => ({
       id: ch.id,
       title: ch.title.trim(),
-      sections: ch.sections.map((s) => ({ id: s.id, title: s.title.trim(), items: s.items.map((i) => i.id), problems: s.problems.map((p) => p.id) })),
+      sections: ch.sections.map((s) => ({
+        id: s.id,
+        title: s.title.trim(),
+        items: s.items.map((i) => i.id),
+        problems: s.problems.map((p) => p.id),
+        tutorials: s.tutorials.map((t) => t.id),
+      })),
     })),
   }
 }
@@ -115,6 +134,8 @@ async function load() {
     const [outline, coursewares] = await Promise.all([getAdminCoursewareOutline(bookId.value), getAdminCoursewares()])
     setDetails(coursewares)
     fromOutline(outline)
+    // 自学课只列和教材同一门语言的。拉不到就挂不了，不影响管课件
+    lessons.value = await getTutorials(outline.book.language).catch(() => [])
   } catch (err) {
     message.error(errorMessage(err))
   } finally {
@@ -169,11 +190,11 @@ function move<T>(list: T[], index: number, delta: number) {
 }
 
 function addChapter() {
-  chapters.value.push({ key: nextKey++, title: '', sections: [{ key: nextKey++, title: '', items: [], problems: [] }] })
+  chapters.value.push({ key: nextKey++, title: '', sections: [{ key: nextKey++, title: '', items: [], problems: [], tutorials: [] }] })
 }
 
 function addSection(chapter: ChapterState) {
-  chapter.sections.push({ key: nextKey++, title: '', items: [], problems: [] })
+  chapter.sections.push({ key: nextKey++, title: '', items: [], problems: [], tutorials: [] })
 }
 
 /** 删章节前的那句话：几个课件会跟着没，其中几个是别的老师传的 */
@@ -224,11 +245,20 @@ function applyPaste() {
     chapters.value.push({
       key: nextKey++,
       title: parsed.title,
-      sections: parsed.sections.map((title) => ({ key: nextKey++, title, items: [], problems: [] })),
+      sections: parsed.sections.map((title) => ({ key: nextKey++, title, items: [], problems: [], tutorials: [] })),
     })
   }
   pasteText.value = ''
   showPaste.value = false
+}
+
+function setTutorials(section: SectionState, ids: number[]) {
+  if (ids.length > COURSEWARE_MAX_TUTORIALS) {
+    message.warning(`一节最多对应 ${COURSEWARE_MAX_TUTORIALS} 课`)
+    return
+  }
+  const known = new Map([...section.tutorials, ...lessons.value].map((t) => [t.id, t]))
+  section.tutorials = ids.flatMap((id) => known.get(id) ?? [])
 }
 
 // ---- 节里挂题：选题弹框和课堂任务那个是同一个，语言默认跟教材，只用来筛题（发的时候再选） ----
@@ -261,6 +291,11 @@ const detailHeading = ref('')
 function openDetail(id: number, heading = '课件') {
   detail.value = details.value.get(id) ?? null
   detailHeading.value = heading
+}
+
+function setVisible(id: number, studentVisible: boolean) {
+  const found = details.value.get(id)
+  if (found) details.value.set(id, { ...found, studentVisible })
 }
 
 /** 改过的课件：检查结果和目录里显示的名字一起更新 */
@@ -450,6 +485,13 @@ watch(bookId, load, { immediate: true })
             </button>
             <span v-if="othersName(item.id)" class="owner">{{ othersName(item.id) }}</span>
             <span class="grow" />
+            <VisibleSwitch
+              v-if="details.get(item.id)"
+              :id="item.id"
+              :title="item.title"
+              :visible="details.get(item.id)!.studentVisible"
+              @change="(v) => setVisible(item.id, v)"
+            />
             <n-button-group v-if="section.items.length > 1" size="tiny">
               <n-button :disabled="ii === 0" title="上移" @click="move(section.items, ii, -1)"><Icon icon="ph:arrow-up" /></n-button>
               <n-button :disabled="ii === section.items.length - 1" title="下移" @click="move(section.items, ii, 1)"><Icon icon="ph:arrow-down" /></n-button>
@@ -477,6 +519,12 @@ watch(bookId, load, { immediate: true })
               <n-button text size="tiny" type="error" title="从这一节摘掉" @click="section.problems.splice(pi, 1)"><Icon icon="ph:x" /></n-button>
             </span>
           </div>
+          <div v-if="section.tutorials.length" class="items">
+            <span v-for="(t, ti) in section.tutorials" :key="t.id" class="item tutorial" :title="t.title">
+              自学：{{ splitTitle(t.title).kp }}
+              <n-button text size="tiny" type="error" title="从这一节摘掉" @click="section.tutorials.splice(ti, 1)"><Icon icon="ph:x" /></n-button>
+            </span>
+          </div>
           <div class="items">
             <n-button
               size="small"
@@ -491,6 +539,20 @@ watch(bookId, load, { immediate: true })
               <template #icon><Icon icon="ph:list-checks" /></template>
               {{ section.problems.length ? '改题目' : '挂题目' }}
             </n-button>
+            <n-popselect
+              v-if="lessonOptions.length"
+              multiple
+              scrollable
+              trigger="click"
+              :value="section.tutorials.map((t) => t.id)"
+              :options="lessonOptions"
+              @update:value="(ids: number[]) => setTutorials(section, ids)"
+            >
+              <n-button size="small">
+                <template #icon><Icon icon="ph:student" /></template>
+                {{ section.tutorials.length ? '改自学课' : '挂自学课' }}
+              </n-button>
+            </n-popselect>
           </div>
         </div>
         <n-button size="small" dashed class="addSection" @click="addSection(chapter)">加一节</n-button>
@@ -579,6 +641,9 @@ watch(bookId, load, { immediate: true })
 }
 .item.problem {
   background: rgba(32, 128, 240, 0.1);
+}
+.item.tutorial {
+  background: rgba(240, 160, 32, 0.12);
 }
 .courseware {
   display: flex;

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
-import type { TutorialProgress, TutorialSummary } from '@oj2/contract'
-import { getLearnProgress, getTutorials } from '../api'
+import type { OpenCoursewareSection, TutorialProgress, TutorialSummary } from '@oj2/contract'
+import { getLearnProgress, getOpenCoursewares, getTutorials } from '../api'
 import { useBreakpoints } from 'shared/composables/breakpoints'
 import { useAuthModalStore } from 'shared/store/authModal'
 import AdminLink from 'shared/components/AdminLink.vue'
@@ -11,6 +11,7 @@ import { COURSES, continueStep, doneCount, groupByProject, tutorialPath, tutoria
 import TutorialRow from './components/TutorialRow.vue'
 import ProjectTile from './components/ProjectTile.vue'
 import ProjectTree from './components/ProjectTree.vue'
+import OpenCoursewares from './components/OpenCoursewares.vue'
 import SegBar from './components/SegBar.vue'
 import './learn.css'
 import { scrollParent, useScrollRestore } from 'shared/composables/scrollRestore'
@@ -35,6 +36,8 @@ interface Course {
 }
 
 const courses = ref<Course[]>([])
+/** 老师开放给学生的课件，登录了才有。拉不到就不显示这一块，不影响自学 */
+const coursewares = ref<OpenCoursewareSection[]>([])
 const loaded = ref(false)
 // 点进去再按返回，回到原来滚到的地方（滚的是外层 n-layout 的容器）
 const pageRef = useTemplateRef<HTMLElement>('pageRef')
@@ -44,6 +47,7 @@ const tab = ref<TutorialType>(route.query.course === 'c' ? 'c' : 'python')
 
 async function load() {
   const authed = userStore.isAuthed
+  const openCoursewares = authed ? getOpenCoursewares().catch(() => []) : Promise.resolve([])
   courses.value = await Promise.all(
     COURSES.map(async ({ type, label }) => {
       const [titles, rows] = await Promise.all([getTutorials(type), authed ? getLearnProgress(type).catch(() => []) : Promise.resolve([])])
@@ -55,6 +59,7 @@ async function load() {
       }
     }),
   )
+  coursewares.value = await openCoursewares
   // 没指定看哪门课时，打开最近在学的那门
   if (!route.query.course && resume.value) tab.value = resume.value.course.type
   loaded.value = true
@@ -79,6 +84,7 @@ const resume = computed(() => {
 const others = computed(() => courses.value.filter((course) => course.titles.length && course.type !== resume.value?.course.type))
 const current = computed(() => courses.value.find((course) => course.type === tab.value))
 const groups = computed(() => groupByProject(current.value?.titles ?? []))
+const tabCoursewares = computed(() => coursewares.value.filter((s) => s.language === tab.value))
 
 function stateOf(course: Course) {
   return (id: number) => tutorialState(course.progress[id])
@@ -218,6 +224,8 @@ onMounted(load)
           <AdminLink v-if="userStore.isSuperAdmin" :to="{ path: '/admin/tutorial/list', query: { type: tab } }" size="small"> 管理教程 </AdminLink>
         </div>
       </div>
+
+      <OpenCoursewares v-if="tabCoursewares.length" :key="tab" :sections="tabCoursewares" />
 
       <div v-if="current && isDesktop" class="map">
         <section v-for="group in groups" :key="group.tutorials[0]!.id" class="project card">

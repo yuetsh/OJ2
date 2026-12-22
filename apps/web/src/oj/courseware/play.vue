@@ -2,6 +2,7 @@
 import { Icon } from '@iconify/vue'
 import type { CoursewareItem, CoursewareOutline } from '@oj2/contract'
 import { getCoursewareItem, getCoursewareOutline } from 'oj/api'
+import { useUserStore } from 'shared/store/user'
 import { errorMessage } from 'utils/api'
 import AssignLessonModal from './components/AssignLessonModal.vue'
 import CoursewareStage from './components/CoursewareStage.vue'
@@ -10,7 +11,7 @@ import { browserTooOld } from './stage'
 /**
  * 放映页（设计第 6 节）：整屏放课件，左边一条细栏：返回目录、这一节里的上一个 / 下一个、布置本节题目（第 11 节）、全屏。按 Esc 回目录。
  *
- * - 从目录点进来时带着 `book` 和 `section`，用来算上一个 / 下一个；从后台课件库预览时没有，就只放这一个。
+ * - 从目录点进来时带着 `book` 和 `section`，用来算上一个 / 下一个；后台预览、学生从自学里打开时没有，就只放这一个。
  * - 进来默认不全屏，要全屏点细栏上的按钮（这一下就是用户手势，浏览器会放行）。
  * - 焦点在课件里时按键进不到外壳（跨源的 iframe），Esc 只在点过细栏之后才管用；第一下 Esc 是浏览器自己退出全屏。
  */
@@ -18,18 +19,20 @@ const props = defineProps<{ coursewareID: string }>()
 
 const route = useRoute()
 const router = useRouter()
+const userStore = useUserStore()
 
 const item = ref<CoursewareItem | null>(null)
 const outline = ref<CoursewareOutline | null>(null)
 const error = ref('')
 const isFullscreen = ref(!!document.fullscreenElement)
 
-const bookId = computed(() => Number(route.query.book) || null)
+// 目录只有老师拿得到。老师把地址发给学生时会带着 book，学生那边当没有
+const bookId = computed(() => (userStore.isTeacherOrAbove && Number(route.query.book)) || null)
 const sectionId = computed(() => Number(route.query.section) || null)
-/** 从后台课件库预览时带着 from，回那里；只认站内路径 */
+/** 后台预览、自学里打开时带着 from，回那里；只认站内路径。没带的老师回目录、学生回自学 */
 const backTarget = computed(() => {
   const from = route.query.from
-  return typeof from === 'string' && from.startsWith('/') && !from.startsWith('//') ? from : { name: 'coursewares' }
+  return typeof from === 'string' && from.startsWith('/') && !from.startsWith('//') ? from : { name: userStore.isTeacherOrAbove ? 'coursewares' : 'learn' }
 })
 
 const section = computed(() => {
@@ -95,7 +98,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="player">
     <nav class="rail">
-      <button class="railButton" title="返回目录（Esc）" @click="back">
+      <button class="railButton" title="返回（Esc）" @click="back">
         <Icon icon="ph:arrow-left" width="22" />
       </button>
       <template v-if="section">
@@ -129,7 +132,7 @@ onBeforeUnmount(() => {
       <div v-else-if="error" class="state">
         <n-result status="warning" title="课件打不开" :description="error">
           <template #footer>
-            <n-button @click="back">回目录</n-button>
+            <n-button @click="back">返回</n-button>
           </template>
         </n-result>
       </div>

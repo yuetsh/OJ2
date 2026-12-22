@@ -582,7 +582,7 @@ export function getModelTrainingProgress(id: number, className?: string | null) 
   return call('GET /model-trainings/:id/progress', { path: { id }, query: { className } })
 }
 
-// ---------- 课件（只给老师） ----------
+// ---------- 课件（目录只给老师，学生只能看「学生可看」的） ----------
 
 export function getCoursewareBooks() {
   return call('GET /courseware/books')
@@ -594,6 +594,15 @@ export function getCoursewareOutline(id: number) {
 
 export function getCoursewareItem(id: number) {
   return call('GET /courseware/items/:id', { path: { id } })
+}
+
+export function setCoursewareVisibility(id: number, studentVisible: boolean) {
+  return call('PUT /courseware/items/:id/visibility', { path: { id }, body: { studentVisible } })
+}
+
+/** 学生看得到的课件，自学首页列 */
+export function getOpenCoursewares() {
+  return call('GET /courseware/open')
 }
 
 /**

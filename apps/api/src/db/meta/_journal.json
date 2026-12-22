@@ -393,6 +393,13 @@
       "when": 1797815425188,
       "tag": "0055_class_lesson_courseware_section",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1797955172705,
+      "tag": "0056_courseware_student",
+      "breakpoints": true
     }
   ]
 }

@@ -7,7 +7,9 @@ import { errorMessage } from 'utils/api'
 import { classLabel } from 'utils/classes'
 import { STORAGE_KEY } from 'utils/constants'
 import storage from 'utils/storage'
+import { splitTitle as splitTutorial, tutorialPath } from 'oj/learn/utils'
 import AssignLessonModal from './components/AssignLessonModal.vue'
+import VisibleSwitch from './components/VisibleSwitch.vue'
 
 /**
  * 课件目录页（设计第 6 节，2026-12-22 重新设计）。老师进来就是找今天要讲的那一节，所以：
@@ -16,7 +18,8 @@ import AssignLessonModal from './components/AssignLessonModal.vue'
  * - 一节一块：节名是主角，底下是练习题（点开在新标签看题面）和最近发给过哪些班（第 12 节）。
  *   能点的动作全在右边同一列：「打开课件」和「布置练习」（第 11 节）。
  * - 一节挂了几个课件、或者课件名和节名不一样时，在节名底下按课件名各列一行，各有各的「打开」。
- * - 课件和题都没有的节压成一行灰字。
+ * - 每个课件有个「学生可看」的开关，讲完课打开；节对应的自学课列在练习题下面（第 15 节）。
+ * - 课件、题、自学课都没有的节压成一行灰字。
  */
 const theme = useThemeVars()
 const router = useRouter()
@@ -36,7 +39,7 @@ const chapter = computed(() => outline.value?.chapters.find((c) => c.id === chap
 const lastSections = ref<Record<string, number>>(storage.get(STORAGE_KEY.COURSEWARE_SECTION) ?? {})
 const lastSectionId = computed(() => (outline.value ? (lastSections.value[outline.value.book.id] ?? null) : null))
 
-const isBlank = (s: CoursewareSection) => !s.items.length && !s.problems.length
+const isBlank = (s: CoursewareSection) => !s.items.length && !s.problems.length && !s.tutorials.length
 
 /** 上次打开过的那一章；没有就第一个有课件的章，再没有就第一章 */
 function defaultChapter(chapters: CoursewareChapter[]) {
@@ -149,13 +152,24 @@ onMounted(async () => {
                 {{ splitTitle(section.title).name }}
                 <span v-if="section.id === lastSectionId" class="last">上次打开</span>
               </h2>
-              <n-button v-if="soleItem(section)" type="primary" class="action" @click="open(soleItem(section)!, section.id)">打开课件</n-button>
+              <span v-if="soleItem(section)" class="open">
+                <VisibleSwitch
+                  :id="soleItem(section)!.id"
+                  :title="soleItem(section)!.title"
+                  :visible="soleItem(section)!.studentVisible"
+                  @change="(v) => (section.items[0]!.studentVisible = v)"
+                />
+                <n-button type="primary" class="action" @click="open(soleItem(section)!, section.id)">打开课件</n-button>
+              </span>
               <span v-else-if="!section.items.length" class="hint">还没有课件</span>
             </div>
             <template v-if="!soleItem(section)">
               <div v-for="item in section.items" :key="item.id" class="row">
                 <span class="itemTitle">{{ item.title }}</span>
-                <n-button type="primary" class="action" :aria-label="`打开课件：${item.title}`" @click="open(item, section.id)">打开课件</n-button>
+                <span class="open">
+                  <VisibleSwitch :id="item.id" :title="item.title" :visible="item.studentVisible" @change="(v) => (item.studentVisible = v)" />
+                  <n-button type="primary" class="action" :aria-label="`打开课件：${item.title}`" @click="open(item, section.id)">打开课件</n-button>
+                </span>
               </div>
             </template>
             <div v-if="section.problems.length" class="row practice">
@@ -180,6 +194,12 @@ onMounted(async () => {
                 </div>
               </div>
               <n-button class="action" @click="assign(section)">布置练习</n-button>
+            </div>
+            <div v-if="section.tutorials.length" class="tutorials">
+              <span class="tutorialsLabel">自学</span>
+              <RouterLink v-for="t in section.tutorials" :key="t.id" :to="tutorialPath(t.type, t.step)" target="_blank" class="tutorial" :title="t.title">
+                第 {{ t.step }} 课 {{ splitTutorial(t.title).kp }}
+              </RouterLink>
             </div>
           </article>
         </template>
@@ -300,6 +320,33 @@ onMounted(async () => {
 .action {
   flex: none;
   width: 96px;
+}
+
+.open {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 16px;
+}
+
+.tutorials {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: var(--oj-fs-sec);
+}
+
+.tutorialsLabel {
+  color: v-bind('theme.textColor3');
+}
+
+.tutorial {
+  color: v-bind('theme.textColor2');
+  text-decoration: none;
+}
+
+.tutorial:hover {
+  color: v-bind('theme.primaryColor');
 }
 
 .lessonTitle {
@@ -448,6 +495,12 @@ onMounted(async () => {
 
   .row {
     gap: 12px;
+  }
+
+  .open {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
   }
 }
 </style>

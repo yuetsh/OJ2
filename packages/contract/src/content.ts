@@ -60,6 +60,8 @@ export const tutorialProblemSchema = z.object({
 export const tutorialSchema = tutorialSummarySchema.extend({
   content: z.string(),
   problems: z.array(tutorialProblemSchema),
+  /** 课上讲这一课用的课件：老师在课件目录里对上的、又打开了「学生可看」的 */
+  coursewares: z.array(z.object({ id: z.number().int(), title: z.string() })),
   isPublic: z.boolean(),
   order: z.number().int(),
   type: z.enum(['python', 'c']),

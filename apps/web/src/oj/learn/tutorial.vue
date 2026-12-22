@@ -13,6 +13,7 @@ import { useUserStore } from 'shared/store/user'
 import { useMascotGuide, type MascotAction } from 'shared/mascot/guide'
 import { COURSES, doneCount, groupByProject, tutorialPath, tutorialState, splitTitle, type TutorialType } from './utils'
 import TutorialBody from './components/TutorialBody.vue'
+import TutorialCoursewares from './components/TutorialCoursewares.vue'
 import TutorialEnd from './components/TutorialEnd.vue'
 import TutorialOutline from './components/TutorialOutline.vue'
 import ProjectTree from './components/ProjectTree.vue'
@@ -281,6 +282,7 @@ useMascotGuide(() => {
             </div>
             <h1 class="h1">{{ parts.kp }}</h1>
             <div v-if="parts.scene" class="scene">{{ parts.scene }}</div>
+            <TutorialCoursewares v-if="tutorial.coursewares.length" :items="tutorial.coursewares" label="课堂课件" class="coursewares" />
             <TutorialBody
               :segments="parsed.segments"
               :lang="type"
@@ -353,6 +355,7 @@ useMascotGuide(() => {
         <div v-if="tutorial.project" class="crumb muted">{{ tutorial.project }}</div>
         <h1 class="h1 small">{{ parts.kp }}</h1>
         <div v-if="parts.scene" class="scene">{{ parts.scene }}</div>
+        <TutorialCoursewares v-if="tutorial.coursewares.length" :items="tutorial.coursewares" label="课堂课件" class="coursewares" />
         <TutorialBody
           :segments="parsed.segments"
           :lang="type"
@@ -517,6 +520,12 @@ useMascotGuide(() => {
   font-size: 15px;
   opacity: 0.8;
   margin: 4px 0 18px;
+}
+.coursewares {
+  margin: 14px 0 18px;
+}
+.scene + .coursewares {
+  margin-top: 0;
 }
 .pager {
   flex-shrink: 0;

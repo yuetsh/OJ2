@@ -17,6 +17,7 @@ import { db, schema } from '../db'
 import { endpoints } from '../endpoint'
 import { failure, parseBody } from '../http'
 import { JudgeStatus } from '../judge/status'
+import { tutorialCoursewares } from '../services/courseware-outline'
 import { problemStates } from '../services/problem-progress'
 import { tutorialProblems } from '../services/tutorial'
 import { asRecord } from '../util'
@@ -180,7 +181,7 @@ route('GET /tutorials/:id', optionalAuth, async (c, ok) => {
     .where(and(eq(schema.tutorial.id, id), eq(schema.tutorial.isPublic, true)))
     .limit(1)
   if (!row) return failure(c, 404, 'tutorial-not-found', 'Tutorial does not exist')
-  const [problems, states] = await Promise.all([tutorialProblems([id], true), user ? problemStates(user.id) : null])
+  const [problems, states, coursewares] = await Promise.all([tutorialProblems([id], true), user ? problemStates(user.id) : null, tutorialCoursewares(id)])
   return ok({
     id: row.tutorial.id,
     title: row.tutorial.title,
@@ -193,6 +194,7 @@ route('GET /tutorials/:id', optionalAuth, async (c, ok) => {
       mustDo,
       solved: states?.solved.has(id) ?? false,
     })),
+    coursewares,
     isPublic: row.tutorial.isPublic,
     order: row.tutorial.order,
     type: row.tutorial.type,

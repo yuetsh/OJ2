@@ -5,7 +5,8 @@ import type { RawResponse } from './endpoints'
 
 /**
  * 「课件」：老师上课放的动态讲解网页，按教材章节存放、点开就放。设计见
- * docs/specs/2026-12-18-courseware-design.md。只给老师（TEACHER_ROLES），学生看不到。
+ * docs/specs/2026-12-18-courseware-design.md。目录只给老师（TEACHER_ROLES）；学生只能看老师打开了「学生可看」的
+ * 那几个课件（设计第 15 节）。
  *
  * 结构：教材（book）→ 章 → 节 → 节里挂的课件。课件单独成库，节里存的是引用。
  */
@@ -27,6 +28,8 @@ export const COURSEWARE_MAX_SECTIONS = 100
 export const COURSEWARE_MAX_ITEMS = 30
 /** 一节最多挂几道题：和课堂任务一次最多布置的一样（task.ts 的 classLessonRequestSchema），免得挂上了发不出去 */
 export const COURSEWARE_MAX_PROBLEMS = 20
+/** 一节最多对上几课自学课 */
+export const COURSEWARE_MAX_TUTORIALS = 10
 
 // ---------------------------------------------------------------- 上传时的检查结果（设计 5.1、5.3）
 
@@ -90,6 +93,7 @@ export const adminCoursewareSchema = z.object({
   refs: coursewareRefsSchema,
   downlevel: coursewareDownlevelSchema,
   compat: coursewareCompatSchema,
+  studentVisible: z.boolean(),
   usedBy: z.array(coursewareUsageSchema),
   uploadedBy: sampleUserSchema,
   createdAt: z.string(),
@@ -133,13 +137,14 @@ export const reorderCoursewareBooksRequestSchema = z.object({
  * 后台整本目录一起存（和「数据分析」的步骤同一个路数）：带 id 的改、不带的建、原来有而这次没出现的删掉。
  * 顺序就是数组顺序。节里的 `items` 是课件 id，按放映顺序排；`problems` 是这一节讲完练的题，给展示题号
  * （选题弹框交回来的就是它），按布置顺序排，只收题库里公开的题。不带 `problems` = 这一节的题不动
- * （加这一项之前打开的目录页发的就是这种，别让它一保存就把题清掉）。
+ * （加这一项之前打开的目录页发的就是这种，别让它一保存就把题清掉）。`tutorials` 是对应的自学课 id，不带同样是不动。
  */
 export const coursewareOutlineSectionInputSchema = z.object({
   id: z.number().int().positive().optional(),
   title: z.string().trim().min(1).max(COURSEWARE_CHAPTER_TITLE_MAX),
   items: z.array(z.number().int().positive()).max(COURSEWARE_MAX_ITEMS),
   problems: z.array(z.string().trim().min(1)).max(COURSEWARE_MAX_PROBLEMS).optional(),
+  tutorials: z.array(z.number().int().positive()).max(COURSEWARE_MAX_TUTORIALS).optional(),
 })
 
 export const coursewareOutlineChapterInputSchema = z.object({
@@ -159,6 +164,28 @@ export const coursewareItemSchema = z.object({
   encoding: z.string(),
   /** 兼容检测的结论，放映页的旧浏览器提醒用（设计第 6 节） */
   minChrome: z.number().int().nullable(),
+  /** 学生能不能看（设计第 15 节）。默认不能，老师讲完课再打开 */
+  studentVisible: z.boolean(),
+})
+
+export const setCoursewareVisibilityRequestSchema = z.object({ studentVisible: z.boolean() })
+
+/** 节对应的一课自学课。只列公开的；`step` 是它在那门课里的第几课，前端拼 /learn/:type/:step 用 */
+export const coursewareTutorialSchema = z.object({
+  id: z.number().int(),
+  title: z.string(),
+  type: z.enum(COURSEWARE_LANGUAGES),
+  step: z.number().int(),
+})
+
+/** 学生看得到的一节：只有打开了「学生可看」的课件，一个都没有的节不列（设计第 15 节） */
+export const openCoursewareSectionSchema = z.object({
+  id: z.number().int(),
+  title: z.string(),
+  chapterTitle: z.string(),
+  bookName: z.string(),
+  language: z.enum(COURSEWARE_LANGUAGES),
+  items: z.array(z.object({ id: z.number().int(), title: z.string() })),
 })
 
 /** 节里挂的一道题。只列题库里公开的（后来被隐藏、挪进比赛的不列，下次保存目录时也就摘掉了） */
@@ -182,6 +209,7 @@ export const coursewareSectionSchema = z.object({
   title: z.string(),
   items: z.array(coursewareItemSchema),
   problems: z.array(coursewareProblemSchema),
+  tutorials: z.array(coursewareTutorialSchema),
   /** 最近 COURSEWARE_ASSIGNED_DAYS 天里，从这一节发过课堂任务的班，最近发的在前（设计第 12 节） */
   assigned: z.array(coursewareAssignedSchema),
 })
@@ -212,6 +240,9 @@ export type CoursewareOutlineSectionInput = z.infer<typeof coursewareOutlineSect
 export type CoursewareOutlineChapterInput = z.infer<typeof coursewareOutlineChapterInputSchema>
 export type SaveCoursewareOutlineRequest = z.infer<typeof saveCoursewareOutlineRequestSchema>
 export type CoursewareItem = z.infer<typeof coursewareItemSchema>
+export type SetCoursewareVisibilityRequest = z.infer<typeof setCoursewareVisibilityRequestSchema>
+export type CoursewareTutorial = z.infer<typeof coursewareTutorialSchema>
+export type OpenCoursewareSection = z.infer<typeof openCoursewareSectionSchema>
 export type CoursewareProblem = z.infer<typeof coursewareProblemSchema>
 export type CoursewareAssigned = z.infer<typeof coursewareAssignedSchema>
 export type CoursewareSection = z.infer<typeof coursewareSectionSchema>
@@ -223,10 +254,14 @@ export interface CoursewareEndpoints {
   'GET /courseware/books': { response: CoursewareBook[] }
   /** 一本教材的章 → 节 → 课件。归档的教材前台拿不到 */
   'GET /courseware/books/:id': { response: CoursewareOutline }
-  /** 放映页要的一个课件的标题、编码、兼容结论（从课件库预览时没有所在的节，拿不到目录） */
+  /** 放映页要的一个课件的标题、编码、兼容结论（后台预览、学生打开时没有所在的节，拿不到目录）。学生只拿得到「学生可看」的 */
   'GET /courseware/items/:id': { response: CoursewareItem }
+  /** 「学生可看」的开关，只有老师能拨 */
+  'PUT /courseware/items/:id/visibility': { body: SetCoursewareVisibilityRequest; response: CoursewareItem }
+  /** 学生看得到的课件，按教材 → 章 → 节的顺序。归档的教材不列 */
+  'GET /courseware/open': { response: OpenCoursewareSection[] }
   /**
-   * 放映用的文件（降级之后的），endpointUrl 拼地址、authFetch 取成 Blob。带 ETag（sha256），
+   * 学生同样只拿得到「学生可看」的。放映用的文件（降级之后的），endpointUrl 拼地址、authFetch 取成 Blob。带 ETag（sha256），
    * 机房还没同步到文件时回 503 `courseware-not-synced`
    */
   'GET /courseware/files/:id': { response: RawResponse }

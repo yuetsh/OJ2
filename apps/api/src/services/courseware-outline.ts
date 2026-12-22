@@ -7,15 +7,21 @@ import {
   type AdminCourseware,
   type CoursewareBook,
   type CoursewareChapter,
+  type CoursewareItem,
   type CoursewareOutline,
+  type CoursewareTutorial,
   type CoursewareUsage,
+  type OpenCoursewareSection,
 } from '@oj2/contract'
-import { and, asc, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, inArray, isNull, sql, type SQL } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 
 import { db, schema } from '../db'
 import { calendarDay } from '../time'
 import { sampleUser } from './users'
+
+const section = alias(schema.coursewareChapter, 'section')
+const chapter = alias(schema.coursewareChapter, 'chapter')
 
 export function serializeBook(row: typeof schema.coursewareBook.$inferSelect): CoursewareBook {
   return { id: row.id, name: row.name, language: row.language, archived: row.archived } satisfies CoursewareBook
@@ -30,7 +36,83 @@ export async function listBooks({ includeArchived }: { includeArchived: boolean 
   return rows.map(serializeBook)
 }
 
-/** 一本教材的章 → 节 → 课件和题。教材不存在返回 null */
+/** 目录、放映页要的一个课件 */
+export function serializeItem(row: Pick<typeof schema.courseware.$inferSelect, 'id' | 'title' | 'encoding' | 'compat' | 'studentVisible'>): CoursewareItem {
+  return { id: row.id, title: row.title, encoding: row.encoding, minChrome: row.compat.minChrome, studentVisible: row.studentVisible } satisfies CoursewareItem
+}
+
+/** 公开的自学课，带上是那门课的第几课。排法和 `GET /tutorials` 一样：前端拿 step 拼地址，两边对不上就会开错课 */
+export async function publicTutorials(): Promise<CoursewareTutorial[]> {
+  const rows = await db
+    .select({ id: schema.tutorial.id, title: schema.tutorial.title, type: schema.tutorial.type })
+    .from(schema.tutorial)
+    .where(eq(schema.tutorial.isPublic, true))
+    .orderBy(asc(schema.tutorial.order))
+  const steps = new Map<string, number>()
+  return rows.map((row) => {
+    const step = (steps.get(row.type) ?? 0) + 1
+    steps.set(row.type, step)
+    return { ...row, step }
+  })
+}
+
+/** 学生看得到的课件，按教材 → 章 → 节 → 课件的顺序，每个课件一行。归档的教材不算 */
+function openItems(where?: SQL) {
+  return db
+    .select({
+      id: schema.courseware.id,
+      title: schema.courseware.title,
+      sectionId: section.id,
+      sectionTitle: section.title,
+      chapterTitle: chapter.title,
+      bookName: schema.coursewareBook.name,
+      language: schema.coursewareBook.language,
+    })
+    .from(schema.coursewareSectionItem)
+    .innerJoin(schema.courseware, eq(schema.courseware.id, schema.coursewareSectionItem.coursewareId))
+    .innerJoin(section, eq(section.id, schema.coursewareSectionItem.sectionId))
+    .innerJoin(chapter, eq(chapter.id, section.parentId))
+    .innerJoin(schema.coursewareBook, eq(schema.coursewareBook.id, section.bookId))
+    .where(and(eq(schema.courseware.studentVisible, true), eq(schema.coursewareBook.archived, false), where))
+    .orderBy(
+      asc(schema.coursewareBook.order),
+      asc(schema.coursewareBook.id),
+      asc(chapter.order),
+      asc(chapter.id),
+      asc(section.order),
+      asc(section.id),
+      asc(schema.coursewareSectionItem.order),
+    )
+}
+
+export async function openSections(): Promise<OpenCoursewareSection[]> {
+  const sections = new Map<number, OpenCoursewareSection>()
+  for (const row of await openItems()) {
+    const found = sections.get(row.sectionId) ?? {
+      id: row.sectionId,
+      title: row.sectionTitle,
+      chapterTitle: row.chapterTitle,
+      bookName: row.bookName,
+      language: row.language,
+      items: [],
+    }
+    found.items.push({ id: row.id, title: row.title })
+    sections.set(row.sectionId, found)
+  }
+  return [...sections.values()]
+}
+
+/** 这一课自学课对应的、学生看得到的课件。同一个课件挂在两节里只列一次 */
+export async function tutorialCoursewares(tutorialId: number) {
+  const linked = db
+    .select({ id: schema.coursewareSectionTutorial.sectionId })
+    .from(schema.coursewareSectionTutorial)
+    .where(eq(schema.coursewareSectionTutorial.tutorialId, tutorialId))
+  const rows = await openItems(inArray(schema.coursewareSectionItem.sectionId, linked))
+  return [...new Map(rows.map((row) => [row.id, { id: row.id, title: row.title }])).values()]
+}
+
+/** 一本教材的章 → 节 → 课件、题、自学课。教材不存在返回 null */
 export async function loadOutline(bookId: number): Promise<CoursewareOutline | null> {
   const [book] = await db.select().from(schema.coursewareBook).where(eq(schema.coursewareBook.id, bookId)).limit(1)
   if (!book) return null
@@ -48,6 +130,7 @@ export async function loadOutline(bookId: number): Promise<CoursewareOutline | n
           title: schema.courseware.title,
           encoding: schema.courseware.encoding,
           compat: schema.courseware.compat,
+          studentVisible: schema.courseware.studentVisible,
         })
         .from(schema.coursewareSectionItem)
         .innerJoin(schema.courseware, eq(schema.courseware.id, schema.coursewareSectionItem.coursewareId))
@@ -68,6 +151,16 @@ export async function loadOutline(bookId: number): Promise<CoursewareOutline | n
         .where(and(inArray(schema.coursewareSectionProblem.sectionId, sectionIds), eq(schema.problem.visible, true), isNull(schema.problem.contestId)))
         .orderBy(asc(schema.coursewareSectionProblem.order))
     : []
+
+  // 只列公开的自学课，理由同上：不公开的学生打不开
+  const tutorials = sectionIds.length
+    ? await db
+        .select({ sectionId: schema.coursewareSectionTutorial.sectionId, id: schema.coursewareSectionTutorial.tutorialId })
+        .from(schema.coursewareSectionTutorial)
+        .where(inArray(schema.coursewareSectionTutorial.sectionId, sectionIds))
+        .orderBy(asc(schema.coursewareSectionTutorial.order))
+    : []
+  const lessons = new Map(tutorials.length ? (await publicTutorials()).map((t) => [t.id, t]) : [])
 
   // 从这几节发过课堂任务的班，每个班只取最近一次（设计第 12 节）。day 是东八区日历日文本，按字符串比就是按日子比
   const assigned = sectionIds.length
@@ -92,31 +185,32 @@ export async function loadOutline(bookId: number): Promise<CoursewareOutline | n
   const byId = new Map<number, CoursewareChapter>()
   for (const node of nodes) {
     if (node.parentId !== null) continue
-    const chapter: CoursewareChapter = { id: node.id, title: node.title, sections: [] }
-    chapters.push(chapter)
-    byId.set(node.id, chapter)
+    const built: CoursewareChapter = { id: node.id, title: node.title, sections: [] }
+    chapters.push(built)
+    byId.set(node.id, built)
   }
   const sections = new Map<number, CoursewareChapter['sections'][number]>()
   for (const node of nodes) {
     if (node.parentId === null) continue
-    const section: CoursewareChapter['sections'][number] = { id: node.id, title: node.title, items: [], problems: [], assigned: [] }
-    byId.get(node.parentId)?.sections.push(section)
-    sections.set(node.id, section)
+    const built: CoursewareChapter['sections'][number] = { id: node.id, title: node.title, items: [], problems: [], tutorials: [], assigned: [] }
+    byId.get(node.parentId)?.sections.push(built)
+    sections.set(node.id, built)
   }
   for (const item of items) {
-    sections.get(item.sectionId)?.items.push({ id: item.id, title: item.title, encoding: item.encoding, minChrome: item.compat.minChrome })
+    sections.get(item.sectionId)?.items.push(serializeItem(item))
   }
   for (const { sectionId, ...problem } of problems) {
     sections.get(sectionId)?.problems.push(problem)
+  }
+  for (const { sectionId, id } of tutorials) {
+    const lesson = lessons.get(id)
+    if (lesson) sections.get(sectionId)?.tutorials.push(lesson)
   }
   for (const { sectionId, ...row } of assigned) {
     if (sectionId !== null) sections.get(sectionId)?.assigned.push(row)
   }
   return { book: serializeBook(book), chapters } satisfies CoursewareOutline
 }
-
-const section = alias(schema.coursewareChapter, 'section')
-const chapter = alias(schema.coursewareChapter, 'chapter')
 
 /** 课件被哪几节引用（删课件前列出来，库里也显示） */
 async function usages(coursewareIds: number[]) {
@@ -166,6 +260,7 @@ export async function loadCoursewares(id?: number): Promise<AdminCourseware[]> {
         refs: c.refs,
         downlevel: c.downlevel,
         compat: c.compat,
+        studentVisible: c.studentVisible,
         usedBy: used.get(c.id) ?? [],
         uploadedBy: sampleUser(user, realName),
         createdAt: c.createdAt,
