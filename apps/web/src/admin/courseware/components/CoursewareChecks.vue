@@ -2,7 +2,7 @@
 import type { AdminCourseware } from '@oj2/contract'
 
 /**
- * 上传时的检查结果（设计 5.1 引用检查、5.3 降级与兼容检测）。`compact` 是课件库表格里那一排小标签，
+ * 上传时的检查结果（设计 5.1 引用检查、5.3 降级与兼容检测）。`compact` 是目录里课件那一行的小标签，
  * 不带是完整的一份（上传完当场给、点标签看详情）。都只是提示：有问题的课件照样能放，在新浏览器上不受影响。
  */
 const props = defineProps<{ courseware: AdminCourseware; compact?: boolean }>()

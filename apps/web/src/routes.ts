@@ -379,10 +379,9 @@ export const admins: RouteRecordRaw = {
       meta: { requiresTeacherAdmin: true },
     },
     {
+      // 原来的课件库，2026-12-22 去掉了（设计第 14 节），留着给收藏过的地址
       path: 'courseware/list',
-      name: 'admin courseware list',
-      component: () => import('admin/courseware/list.vue'),
-      meta: { requiresTeacherAdmin: true },
+      redirect: { name: 'admin courseware books' },
     },
     {
       path: 'courseware/books',

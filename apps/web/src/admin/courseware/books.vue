@@ -1,15 +1,27 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
-import type { CoursewareBook, CoursewareLanguage, SaveCoursewareBookRequest } from '@oj2/contract'
+import type { AdminCourseware, CoursewareBook, CoursewareLanguage, SaveCoursewareBookRequest } from '@oj2/contract'
 import { NButton, NTag } from 'naive-ui'
 import { errorMessage } from 'utils/api'
 import PageHeader from '../components/PageHeader.vue'
-import { createCoursewareBook, deleteCoursewareBook, getAdminCoursewareBooks, reorderCoursewareBooks, updateCoursewareBook } from '../api'
-import CoursewareNav from './components/CoursewareNav.vue'
+import {
+  createCoursewareBook,
+  deleteCourseware,
+  deleteCoursewareBook,
+  getAdminCoursewareBooks,
+  getAdminCoursewareOutline,
+  getAdminCoursewares,
+  getCoursewareOrphanFiles,
+  removeCoursewareOrphanFiles,
+  reorderCoursewareBooks,
+  updateCoursewareBook,
+} from '../api'
+import { fileSize } from './files'
 
 /**
- * 后台教材列表（设计第 3、6 节）：教材是一张可以新建的列表，改版时新建一本、粘贴新目录、再从库里把课件挑进去；
- * 旧版不用了就归档（前台不再显示，章节和引用都不动）。拖动排先后，前台的标签照这个顺序。
+ * 后台「课件」的首页，教材列表（设计第 3、6 节）。课件在各本教材的目录里管（book.vue），没有单独的课件库（设计第 14 节）。
+ * 旧版教材不用了就归档（前台不再显示，章节和课件都不动）。拖动排先后，前台照这个顺序。
+ * 「清理旧文件」删掉换文件、删课件之后留在磁盘上没人用的文件（设计第 13 节）。
  */
 const router = useRouter()
 const message = useMessage()
@@ -21,6 +33,8 @@ const LANGUAGES: { label: string; value: CoursewareLanguage }[] = [
 ]
 
 const books = ref<CoursewareBook[]>([])
+/** 没挂在任何一节的课件。平时没有，删章节、删教材时课件没删成才会留下，列出来免得没人管 */
+const loose = ref<AdminCourseware[]>([])
 const loading = ref(true)
 const dragId = ref<number | null>(null)
 
@@ -33,7 +47,9 @@ const saving = ref(false)
 async function load() {
   loading.value = true
   try {
-    books.value = await getAdminCoursewareBooks()
+    const [list, coursewares] = await Promise.all([getAdminCoursewareBooks(), getAdminCoursewares()])
+    books.value = list
+    loose.value = coursewares.filter((c) => !c.usedBy.length)
   } catch (err) {
     message.error(errorMessage(err))
   } finally {
@@ -76,21 +92,80 @@ async function toggleArchived(book: CoursewareBook) {
   }
 }
 
-function remove(book: CoursewareBook) {
+/** 删教材连里面的课件一起删。先看有几个，弹框里说清楚 */
+async function remove(book: CoursewareBook) {
+  let ids: number[]
+  try {
+    const outline = await getAdminCoursewareOutline(book.id)
+    ids = outline.chapters.flatMap((ch) => ch.sections.flatMap((s) => s.items.map((i) => i.id)))
+  } catch (err) {
+    message.error(errorMessage(err))
+    return
+  }
   dialog.warning({
     title: `删掉「${book.name}」？`,
-    content: '章节会一起删掉，课件还在课件库里。',
+    content: ids.length ? `章节和里面的 ${ids.length} 个课件会一起删掉，找不回来。只是不想在前台显示的话，用「归档」。` : '章节会一起删掉。',
     positiveText: '删掉',
     negativeText: '算了',
     onPositiveClick: async () => {
       try {
         await deleteCoursewareBook(book.id)
-        books.value = books.value.filter((b) => b.id !== book.id)
+        // 别的教材里还挂着的不删
+        const unused = (await getAdminCoursewares()).filter((c) => ids.includes(c.id) && !c.usedBy.length)
+        await Promise.all(unused.map((c) => deleteCourseware(c.id)))
+      } catch (err) {
+        message.error(errorMessage(err))
+      }
+      await load()
+    },
+  })
+}
+
+function removeLoose(courseware: AdminCourseware) {
+  dialog.warning({
+    title: `删掉「${courseware.title}」？`,
+    content: '马上就删，找不回来。',
+    positiveText: '删掉',
+    negativeText: '算了',
+    onPositiveClick: async () => {
+      try {
+        await deleteCourseware(courseware.id)
+        loose.value = loose.value.filter((c) => c.id !== courseware.id)
       } catch (err) {
         message.error(errorMessage(err))
       }
     },
   })
+}
+
+const cleaning = ref(false)
+async function cleanOrphans() {
+  cleaning.value = true
+  try {
+    const found = await getCoursewareOrphanFiles()
+    if (!found.count) {
+      message.info('没有要清理的旧文件')
+      return
+    }
+    dialog.warning({
+      title: '清理旧文件',
+      content: `有 ${found.count} 个文件没有课件在用，共 ${fileSize(found.bytes)}，删掉之后找不回来。`,
+      positiveText: '删掉',
+      negativeText: '算了',
+      onPositiveClick: async () => {
+        try {
+          const removed = await removeCoursewareOrphanFiles()
+          message.success(`删掉了 ${removed.count} 个，腾出 ${fileSize(removed.bytes)}`)
+        } catch (err) {
+          message.error(errorMessage(err))
+        }
+      },
+    })
+  } catch (err) {
+    message.error(errorMessage(err))
+  } finally {
+    cleaning.value = false
+  }
 }
 
 async function drop(target: CoursewareBook) {
@@ -147,7 +222,7 @@ const columns: DataTableColumn<CoursewareBook>[] = [
         h(
           NButton,
           { size: 'small', type: 'primary', secondary: true, onClick: () => router.push({ name: 'admin courseware book', params: { bookID: row.id } }) },
-          () => '编辑目录',
+          () => '目录和课件',
         ),
         h(NButton, { size: 'small', onClick: () => openForm(row) }, () => '改名'),
         h(NButton, { size: 'small', onClick: () => toggleArchived(row) }, () => (row.archived ? '取消归档' : '归档')),
@@ -161,15 +236,24 @@ onMounted(load)
 
 <template>
   <PageHeader title="课件">
-    <template #extra>
-      <CoursewareNav />
-    </template>
     <template #actions>
+      <n-button :loading="cleaning" @click="cleanOrphans">清理旧文件</n-button>
       <n-button type="primary" @click="openForm(null)">新建教材</n-button>
     </template>
   </PageHeader>
 
   <n-data-table :columns="columns" :data="books" :loading="loading" :row-key="(row: CoursewareBook) => row.id" :row-props="rowProps" />
+
+  <section v-if="loose.length" class="loose">
+    <h3>没挂在任何一节的课件</h3>
+    <div v-for="c in loose" :key="c.id" class="looseRow">
+      <span class="looseTitle">{{ c.title }}</span>
+      <RouterLink v-slot="{ href }" :to="{ name: 'courseware play', params: { coursewareID: c.id }, query: { from: '/admin/courseware/books' } }" custom>
+        <n-button size="small" tag="a" :href="href" target="_blank">预览</n-button>
+      </RouterLink>
+      <n-button size="small" type="error" ghost @click="removeLoose(c)">删除</n-button>
+    </div>
+  </section>
 
   <n-modal v-model:show="showForm" preset="card" :title="editing ? '改教材' : '新建教材'" style="width: 440px" :bordered="false">
     <n-form label-placement="left" label-width="auto">
@@ -192,6 +276,23 @@ onMounted(load)
 </template>
 
 <style scoped>
+.loose {
+  margin-top: 24px;
+}
+.loose h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+.looseRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+}
+.looseTitle {
+  flex: 1;
+  min-width: 0;
+}
 :deep(.handle) {
   display: flex;
   opacity: 0.4;

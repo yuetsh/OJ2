@@ -72,7 +72,7 @@ const NAV: NavGroup[] = [
         label: '课件',
         icon: 'ph:presentation-chart',
         path: '/admin/courseware',
-        to: '/admin/courseware/list',
+        to: '/admin/courseware/books',
         role: 'teacher',
       },
       {

@@ -1,23 +1,41 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
 import type { AdminCourseware, CoursewareBook, CoursewareOutline, LessonLanguage, LessonMode, SaveCoursewareOutlineRequest } from '@oj2/contract'
-import { COURSEWARE_MAX_BYTES, COURSEWARE_MAX_PROBLEMS } from '@oj2/contract'
+import { COURSEWARE_MAX_BYTES, COURSEWARE_MAX_ITEMS, COURSEWARE_MAX_PROBLEMS, COURSEWARE_TITLE_MAX, displayName } from '@oj2/contract'
 import ProblemPicker from 'oj/task/components/ProblemPicker.vue'
+import { useUserStore } from 'shared/store/user'
 import { errorMessage } from 'utils/api'
 import PageHeader from '../components/PageHeader.vue'
-import { getAdminCoursewareOutline, getAdminCoursewares, saveCoursewareOutline, uploadCourseware } from '../api'
+import {
+  deleteCourseware,
+  getAdminCoursewareOutline,
+  getAdminCoursewares,
+  reuploadCourseware,
+  saveCoursewareOutline,
+  updateCourseware,
+  uploadCourseware,
+} from '../api'
+import CoursewareChecks from './components/CoursewareChecks.vue'
+import CoursewareDetail from './components/CoursewareDetail.vue'
+import CoursewareRequirements from './components/CoursewareRequirements.vue'
+import { readHtmlTitle, sameTitle, TOO_LARGE } from './files'
 import { parseOutline } from './outline'
 
 /**
- * 一本教材的目录（设计第 6 节）：章 → 节，节里挂课件。粘贴书的目录文本一次生成章节，之后改名、调顺序、增删；
- * 节里从课件库挑课件，或者直接上传一个新的（传进库并挂到这一节，顺手把整本目录存一次）；
+ * 一本教材的目录（设计第 6 节）：章 → 节 → 课件。粘贴书的目录文本一次生成章节，之后改名、调顺序、增删；
  * 节里还可以挂讲完要练的题（选题弹框挑），上课时一键发成课堂任务（设计第 11 节）。
- * 整本目录只有一个「保存」，和「数据分析」的出题页一样。
+ *
+ * 课件就在它所在的那一节里管，没有单独的课件库（设计第 14 节）：一个课件只属于一节，一节可以有几个，也可以没有。
+ * - 上传、换文件、改名、删除：马上生效。上传要挂到节上，所以顺手把整本目录存一次。
+ * - 章节的标题和顺序、课件挪到别的节、挂的题：改完点「保存」才生效，整本只有这一个「保存」。
+ * - 删章、删节：里面的课件等目录存好了再一起删，保存之前都能反悔。
  */
 const props = defineProps<{ bookID: string }>()
 const bookId = computed(() => Number(props.bookID))
 
 const message = useMessage()
+const dialog = useDialog()
+const userStore = useUserStore()
 
 interface ItemState {
   id: number
@@ -45,7 +63,8 @@ interface ChapterState {
 let nextKey = 1
 const book = ref<CoursewareBook | null>(null)
 const chapters = ref<ChapterState[]>([])
-const library = ref<AdminCourseware[]>([])
+/** 课件的检查结果、大小这些，目录里没有，按 id 查 */
+const details = ref(new Map<number, AdminCourseware>())
 const loading = ref(true)
 const saving = ref(false)
 const saved = ref('')
@@ -55,7 +74,9 @@ const pasteText = ref('')
 const pastePreview = computed(() => parseOutline(pasteText.value))
 
 const fileInput = ref<HTMLInputElement | null>(null)
-const uploadSection = ref<SectionState | null>(null)
+/** 选的文件给谁：传到哪一节，或者换掉哪个课件 */
+type FileTarget = { section: SectionState; item?: undefined } | { item: ItemState; section?: undefined }
+const fileTarget = ref<FileTarget | null>(null)
 const uploading = ref(false)
 
 function fromOutline(outline: CoursewareOutline) {
@@ -92,13 +113,27 @@ async function load() {
   loading.value = true
   try {
     const [outline, coursewares] = await Promise.all([getAdminCoursewareOutline(bookId.value), getAdminCoursewares()])
-    library.value = coursewares
+    setDetails(coursewares)
     fromOutline(outline)
   } catch (err) {
     message.error(errorMessage(err))
   } finally {
     loading.value = false
   }
+}
+
+function setDetails(coursewares: AdminCourseware[]) {
+  details.value = new Map(coursewares.map((c) => [c.id, c]))
+}
+
+const itemIds = (request: SaveCoursewareOutlineRequest) => request.chapters.flatMap((ch) => ch.sections.flatMap((s) => s.items))
+
+/** 删掉的章节里的课件：目录已经存好了才删，别处还挂着的不删。没删成的会列在教材列表页上 */
+async function deleteDropped(ids: number[]) {
+  const coursewares = await getAdminCoursewares()
+  const dropped = coursewares.filter((c) => ids.includes(c.id) && !c.usedBy.length)
+  await Promise.all(dropped.map((c) => deleteCourseware(c.id)))
+  setDetails(coursewares.filter((c) => !dropped.includes(c)))
 }
 
 async function save({ quiet = false } = {}) {
@@ -108,7 +143,12 @@ async function save({ quiet = false } = {}) {
   }
   saving.value = true
   try {
-    fromOutline(await saveCoursewareOutline(bookId.value, toRequest()))
+    const request = toRequest()
+    const kept = itemIds(request)
+    const dropped = itemIds(JSON.parse(saved.value) as SaveCoursewareOutlineRequest).filter((id) => !kept.includes(id))
+    fromOutline(await saveCoursewareOutline(bookId.value, request))
+    // 目录已经存上了，删课件失败不算保存失败
+    if (dropped.length) await deleteDropped(dropped).catch((err) => message.error(`目录存好了，但课件没删掉：${errorMessage(err)}`))
     if (!quiet) message.success('目录存好了')
     return true
   } catch (err) {
@@ -136,27 +176,47 @@ function addSection(chapter: ChapterState) {
   chapter.sections.push({ key: nextKey++, title: '', items: [], problems: [] })
 }
 
+/** 删章节前的那句话：几个课件会跟着没，其中几个是别的老师传的 */
+function dropWarning(title: string, what: string, items: ItemState[]) {
+  const others = items.filter((i) => othersName(i.id)).length
+  return `「${title}」里有 ${items.length} 个课件${others ? `（${others} 个是别的老师传的）` : ''}，保存之后会一起删掉，找不回来。确定删掉这一${what}？`
+}
+
 function removeChapter(index: number) {
   const chapter = chapters.value[index]!
-  const count = chapter.sections.reduce((n, s) => n + s.items.length, 0)
-  if (count && !window.confirm(`「${chapter.title}」下面挂着 ${count} 个课件，确定删掉这一章？`)) return
+  const items = chapter.sections.flatMap((s) => s.items)
+  if (items.length && !window.confirm(dropWarning(chapter.title, '章', items))) return
   chapters.value.splice(index, 1)
 }
 
 function removeSection(chapter: ChapterState, index: number) {
   const section = chapter.sections[index]!
-  if (section.items.length && !window.confirm(`「${section.title}」里挂着 ${section.items.length} 个课件，确定删掉这一节？`)) return
+  if (section.items.length && !window.confirm(dropWarning(section.title, '节', section.items))) return
   chapter.sections.splice(index, 1)
 }
 
-function attachOptions(section: SectionState) {
-  const taken = new Set(section.items.map((i) => i.id))
-  return library.value.filter((c) => !taken.has(c.id)).map((c) => ({ label: c.title, value: c.id }))
+/** 「移到…」里列的节：按章分组，不列它现在在的这一节 */
+function moveOptions(from: SectionState) {
+  return chapters.value
+    .map((ch) => ({
+      type: 'group' as const,
+      key: `chapter-${ch.key}`,
+      label: ch.title || '（没写标题的章）',
+      children: ch.sections.filter((s) => s !== from).map((s) => ({ label: s.title || '（没写标题的节）', value: s.key })),
+    }))
+    .filter((g) => g.children.length)
 }
 
-function attach(section: SectionState, id: number | null) {
-  const found = library.value.find((c) => c.id === id)
-  if (found && !section.items.some((i) => i.id === found.id)) section.items.push({ id: found.id, title: found.title })
+function moveItem(from: SectionState, item: ItemState, key: number) {
+  const target = chapters.value.flatMap((ch) => ch.sections).find((s) => s.key === key)
+  if (!target) return
+  if (target.items.length >= COURSEWARE_MAX_ITEMS) {
+    message.warning(`一节最多放 ${COURSEWARE_MAX_ITEMS} 个课件`)
+    return
+  }
+  from.items = from.items.filter((i) => i.id !== item.id)
+  target.items.push(item)
+  message.info(`移到「${target.title}」了，点「保存」生效`)
 }
 
 function applyPaste() {
@@ -193,37 +253,141 @@ function picked(_ids: string[], list: ProblemState[]) {
   section.problems = list
 }
 
-/** 直接往这一节传一个新课件：传进库、挂上，再把整本目录存一次（一步完成，设计第 6 节） */
-function pickUpload(section: SectionState) {
-  uploadSection.value = section
-  fileInput.value?.click()
+// ---------------------------------------------------------------- 课件：上传、换文件、改名、删除，马上生效
+
+/** 弹框：改名，或者上传、换文件之后查出了问题 */
+const detail = ref<AdminCourseware | null>(null)
+const detailHeading = ref('')
+function openDetail(id: number, heading = '课件') {
+  detail.value = details.value.get(id) ?? null
+  detailHeading.value = heading
+}
+
+/** 改过的课件：检查结果和目录里显示的名字一起更新 */
+function updated(courseware: AdminCourseware) {
+  details.value.set(courseware.id, courseware)
+  for (const s of chapters.value.flatMap((ch) => ch.sections)) for (const i of s.items) if (i.id === courseware.id) i.title = courseware.title
+}
+
+/** 别的老师传的写名字，自己传的回空串。所有老师都能改（设计第 2 节第 7 条），不拦，但动别人的之前要说一声 */
+function othersName(id: number) {
+  const by = details.value.get(id)?.uploadedBy
+  return !by || by.id === userStore.user?.id ? '' : by.realName || displayName(by.username)
+}
+
+const problemCount = (c: AdminCourseware) => c.compat.issues.length + c.refs.external.length + c.refs.relative.length
+
+function pickFile(target: FileTarget) {
+  // 上传完要把目录存一次，标题空着存不了：先说清楚，别等传完才发现
+  if (target.section && blankTitle.value) {
+    message.warning('有章或节的标题是空的，先填好再上传')
+    return
+  }
+  const choose = () => {
+    fileTarget.value = target
+    fileInput.value?.click()
+  }
+  const owner = target.item && othersName(target.item.id)
+  if (!owner) {
+    choose()
+    return
+  }
+  dialog.warning({
+    title: `这是 ${owner} 传的`,
+    content: '换了文件，所有老师打开的都是新的。想用自己的一份，可以在这一节另外上传一个。',
+    positiveText: '还是要换',
+    negativeText: '算了',
+    onPositiveClick: choose,
+  })
 }
 
 async function onPick(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
-  const section = uploadSection.value
-  if (!file || !section) return
+  const target = fileTarget.value
+  if (!file || !target) return
   if (file.size > COURSEWARE_MAX_BYTES) {
-    message.error(`一个课件最大 ${COURSEWARE_MAX_BYTES / 1024 / 1024}MB`)
+    message.error(TOO_LARGE)
     return
   }
   uploading.value = true
   try {
-    const created = await uploadCourseware(file)
-    library.value = [created, ...library.value]
-    section.items.push({ id: created.id, title: created.title })
-    if (await save({ quiet: true })) {
-      const problems = created.compat.issues.length + created.refs.external.length + created.refs.relative.length
-      if (problems) message.warning(`「${created.title}」传好了，检查出 ${problems} 处问题`, { duration: 6000 })
-      else message.success(`「${created.title}」传好了，目录也存了`)
-    }
+    if (target.section) await upload(target.section, file)
+    else await replace(target.item, file)
   } catch (err) {
     message.error(errorMessage(err))
   } finally {
     uploading.value = false
   }
+}
+
+async function upload(section: SectionState, file: File) {
+  let created = await uploadCourseware(file)
+  // 只差空格的就用节名：前台目录里课件名和节名一样时不再写一遍
+  if (created.title !== section.title.trim() && sameTitle(created.title, section.title))
+    created = await updateCourseware(created.id, { title: section.title.trim(), description: created.description })
+  section.items.push({ id: created.id, title: created.title })
+  if (!(await save({ quiet: true }))) {
+    // 没挂上的课件哪儿也看不到，撤回来
+    section.items = section.items.filter((i) => i.id !== created.id)
+    await deleteCourseware(created.id)
+    return
+  }
+  details.value.set(created.id, created)
+  if (problemCount(created)) openDetail(created.id, '传好了，检查出一些问题')
+  else message.success(`「${created.title}」传好了`)
+}
+
+async function replace(item: ItemState, file: File) {
+  const [saved, title] = await Promise.all([reuploadCourseware(item.id, file), readHtmlTitle(file)])
+  updated(saved)
+  if (problemCount(saved)) openDetail(saved.id, '换好了，检查出一些问题')
+  else message.success('换好了')
+  if (!title || sameTitle(title, saved.title)) return
+  dialog.info({
+    title: '标题要不要也改？',
+    content: `现在叫「${saved.title}」，新文件叫「${title}」。`,
+    positiveText: '改成新的',
+    negativeText: '不改',
+    onPositiveClick: async () => {
+      try {
+        const renamed = await updateCourseware(saved.id, { title: title.slice(0, COURSEWARE_TITLE_MAX), description: saved.description })
+        updated(renamed)
+        if (detail.value?.id === renamed.id) detail.value = renamed
+      } catch (err) {
+        message.error(errorMessage(err))
+      }
+    },
+  })
+}
+
+function removeItem(item: ItemState) {
+  const owner = othersName(item.id)
+  dialog.warning({
+    title: `删掉「${item.title}」？`,
+    content: `${owner ? `这是 ${owner} 传的。` : ''}马上就删，找不回来。`,
+    positiveText: '删掉',
+    negativeText: '算了',
+    onPositiveClick: async () => {
+      try {
+        await deleteCourseware(item.id)
+        for (const s of chapters.value.flatMap((ch) => ch.sections)) s.items = s.items.filter((i) => i.id !== item.id)
+        // 服务器上的目录里也没有它了，「没保存」只看别的改动
+        const request = JSON.parse(saved.value) as SaveCoursewareOutlineRequest
+        for (const s of request.chapters.flatMap((ch) => ch.sections)) s.items = s.items.filter((id) => id !== item.id)
+        saved.value = JSON.stringify(request)
+        details.value.delete(item.id)
+      } catch (err) {
+        message.error(errorMessage(err))
+      }
+    },
+  })
+}
+
+/** 预览开在新标签：目录可能还有没保存的改动 */
+function previewTo(item: ItemState) {
+  return { name: 'courseware play', params: { coursewareID: item.id }, query: { from: `/admin/courseware/book/${bookId.value}` } }
 }
 
 onBeforeRouteLeave(() => !dirty.value || window.confirm('目录还没保存，确定离开？'))
@@ -254,6 +418,8 @@ watch(bookId, load, { immediate: true })
       </template>
     </n-empty>
 
+    <CoursewareRequirements v-if="chapters.length" class="requirements" />
+
     <div class="chapters">
       <n-card v-for="(chapter, ci) in chapters" :key="chapter.key" size="small" class="chapter">
         <div class="row chapterRow">
@@ -276,32 +442,51 @@ watch(bookId, load, { immediate: true })
             </n-button-group>
             <n-button size="small" quaternary type="error" @click="removeSection(chapter, si)">删</n-button>
           </div>
-          <div class="items">
-            <span v-for="(item, ii) in section.items" :key="item.id" class="item">
-              <n-button text size="tiny" :disabled="ii === 0" title="往前挪" @click="move(section.items, ii, -1)"><Icon icon="ph:caret-left" /></n-button>
-              {{ item.title }}
-              <n-button text size="tiny" :disabled="ii === section.items.length - 1" title="往后挪" @click="move(section.items, ii, 1)"
-                ><Icon icon="ph:caret-right"
-              /></n-button>
-              <n-button text size="tiny" type="error" title="从这一节摘掉" @click="section.items.splice(ii, 1)"><Icon icon="ph:x" /></n-button>
-            </span>
-            <n-select
-              size="small"
-              filterable
+          <div v-for="(item, ii) in section.items" :key="item.id" class="courseware">
+            <Icon icon="ph:file-html" width="18" class="fileIcon" />
+            <span class="coursewareTitle" :title="item.title">{{ item.title }}</span>
+            <button v-if="details.get(item.id)" class="checks" title="看检查结果" @click="openDetail(item.id)">
+              <CoursewareChecks :courseware="details.get(item.id)!" compact />
+            </button>
+            <span v-if="othersName(item.id)" class="owner">{{ othersName(item.id) }}</span>
+            <span class="grow" />
+            <n-button-group v-if="section.items.length > 1" size="tiny">
+              <n-button :disabled="ii === 0" title="上移" @click="move(section.items, ii, -1)"><Icon icon="ph:arrow-up" /></n-button>
+              <n-button :disabled="ii === section.items.length - 1" title="下移" @click="move(section.items, ii, 1)"><Icon icon="ph:arrow-down" /></n-button>
+            </n-button-group>
+            <RouterLink v-slot="{ href }" :to="previewTo(item)" custom>
+              <n-button size="tiny" tag="a" :href="href" target="_blank">预览</n-button>
+            </RouterLink>
+            <n-button size="tiny" :loading="uploading && fileTarget?.item?.id === item.id" :disabled="uploading" @click="pickFile({ item })">换文件</n-button>
+            <n-button size="tiny" @click="openDetail(item.id)">改名</n-button>
+            <n-popselect
               :value="null"
-              :options="attachOptions(section)"
-              placeholder="从课件库挑一个"
-              class="attach"
-              @update:value="(v: number | null) => attach(section, v)"
-            />
-            <n-button size="small" :loading="uploading && uploadSection === section" :disabled="uploading" @click="pickUpload(section)">上传新的</n-button>
+              :options="moveOptions(section)"
+              trigger="click"
+              scrollable
+              @update:value="(key: number | null) => key !== null && moveItem(section, item, key)"
+            >
+              <n-button size="tiny">移到…</n-button>
+            </n-popselect>
+            <n-button size="tiny" type="error" ghost @click="removeItem(item)">删除</n-button>
           </div>
-          <div class="items">
+          <div v-if="section.problems.length" class="items">
             <span v-for="(problem, pi) in section.problems" :key="problem.id" class="item problem">
               <b>{{ problem.id }}</b>
               {{ problem.title }}
               <n-button text size="tiny" type="error" title="从这一节摘掉" @click="section.problems.splice(pi, 1)"><Icon icon="ph:x" /></n-button>
             </span>
+          </div>
+          <div class="items">
+            <n-button
+              size="small"
+              :loading="uploading && fileTarget?.section === section"
+              :disabled="uploading || section.items.length >= COURSEWARE_MAX_ITEMS"
+              @click="pickFile({ section })"
+            >
+              <template #icon><Icon icon="ph:upload-simple" /></template>
+              上传课件
+            </n-button>
             <n-button size="small" @click="openPicker(section)">
               <template #icon><Icon icon="ph:list-checks" /></template>
               {{ section.problems.length ? '改题目' : '挂题目' }}
@@ -325,6 +510,8 @@ watch(bookId, load, { immediate: true })
   />
 
   <input ref="fileInput" type="file" accept=".html,.htm,text/html" hidden @change="onPick" />
+
+  <CoursewareDetail :courseware="detail" :heading="detailHeading" @close="detail = null" @saved="updated" />
 
   <n-modal v-model:show="showPaste" preset="card" title="粘贴目录" style="width: 720px" :bordered="false">
     <div class="paste">
@@ -393,8 +580,41 @@ watch(bookId, load, { immediate: true })
 .item.problem {
   background: rgba(32, 128, 240, 0.1);
 }
-.attach {
-  width: 220px;
+.courseware {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: rgba(24, 160, 88, 0.08);
+}
+.fileIcon {
+  flex: none;
+  opacity: 0.6;
+}
+.coursewareTitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.checks {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.owner {
+  font-size: 13px;
+  opacity: 0.6;
+}
+.grow {
+  flex: 1;
+}
+.requirements {
+  margin-bottom: 12px;
 }
 .addSection {
   margin: 10px 0 0 24px;
