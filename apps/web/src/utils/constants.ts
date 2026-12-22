@@ -162,6 +162,8 @@ export const STORAGE_KEY = {
   RANK_CLASS: 'rankClass',
   /** 课件目录页上次看的那本教材 */
   COURSEWARE_BOOK: 'coursewareBook',
+  /** 课件目录页每本教材上次打开课件的那一节：{ [教材 id]: 节 id } */
+  COURSEWARE_SECTION: 'coursewareSection',
   /** 课件里「布置本节题目」上次发给的班 */
   COURSEWARE_CLASS: 'coursewareClass',
 }

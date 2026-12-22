@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
 import { useThemeVars } from 'naive-ui'
-import type { CoursewareBook, CoursewareItem, CoursewareOutline, CoursewareSection } from '@oj2/contract'
+import type { CoursewareBook, CoursewareChapter, CoursewareItem, CoursewareOutline, CoursewareSection } from '@oj2/contract'
 import { getCoursewareBooks, getCoursewareOutline } from 'oj/api'
 import { errorMessage } from 'utils/api'
 import { classLabel } from 'utils/classes'
@@ -10,13 +10,13 @@ import storage from 'utils/storage'
 import AssignLessonModal from './components/AssignLessonModal.vue'
 
 /**
- * 课件目录页（设计第 6 节）：顶上一排标签列出没归档的教材，默认打开这位老师上次看的那本；
- * 下面是章 → 节，每一节左右两栏（设计第 6 节，2026-12-21 改版）：
- * - 左：节名，底下是课件按钮，点了进放映页，默认不全屏（细栏上有全屏按钮）。课件名和节名一样时按钮只写「放映」，
- *   不一样才写课件名；一节挂了几个就竖着排几个。没课件写「课件待上传」。
- * - 右：节里挂了题的，一块浅底练习面板。头一行是题数、这一节最近发给过哪些班（第 12 节）和「布置」（第 11 节）；
- *   下面题目排成定宽的几列（点开在新标签看题面），题多也只占两三行。
- * 课件和题都没有的节整行标灰压成一行。
+ * 课件目录页（设计第 6 节，2026-12-22 重新设计）。老师进来就是找今天要讲的那一节，所以：
+ * - 左边是章的导航，右边只列选中那一章的节，一本书再厚也不用往下翻。
+ *   进来停在上次打开过课件的那一章（每本教材各记各的），那一节标「上次打开」。
+ * - 一节一块：节名是主角，底下是练习题（点开在新标签看题面）和最近发给过哪些班（第 12 节）。
+ *   能点的动作全在右边同一列：「打开课件」和「布置练习」（第 11 节）。
+ * - 一节挂了几个课件、或者课件名和节名不一样时，在节名底下按课件名各列一行，各有各的「打开」。
+ * - 课件和题都没有的节压成一行灰字。
  */
 const theme = useThemeVars()
 const router = useRouter()
@@ -24,19 +24,40 @@ const router = useRouter()
 const books = ref<CoursewareBook[]>([])
 const bookId = ref<number | null>(null)
 const outline = ref<CoursewareOutline | null>(null)
+const chapterId = ref<number | null>(null)
 const loading = ref(true)
 const loadingOutline = ref(false)
 const error = ref('')
+
+const bookOptions = computed(() => books.value.map((b) => ({ label: b.name, value: b.id })))
+const chapter = computed(() => outline.value?.chapters.find((c) => c.id === chapterId.value) ?? null)
+
+/** 每本教材上次打开课件的那一节 */
+const lastSections = ref<Record<string, number>>(storage.get(STORAGE_KEY.COURSEWARE_SECTION) ?? {})
+const lastSectionId = computed(() => (outline.value ? (lastSections.value[outline.value.book.id] ?? null) : null))
+
+const isBlank = (s: CoursewareSection) => !s.items.length && !s.problems.length
+
+/** 上次打开过的那一章；没有就第一个有课件的章，再没有就第一章 */
+function defaultChapter(chapters: CoursewareChapter[]) {
+  const last = chapters.find((c) => c.sections.some((s) => s.id === lastSectionId.value))
+  return (last ?? chapters.find((c) => c.sections.some((s) => s.items.length)) ?? chapters[0])?.id ?? null
+}
 
 async function loadOutline(id: number) {
   loadingOutline.value = true
   error.value = ''
   try {
-    outline.value = await getCoursewareOutline(id)
+    const found = await getCoursewareOutline(id)
+    // 换教材换得快，先发的那次可能后回来
+    if (bookId.value !== id) return
+    outline.value = found
+    // 布置完重新拉目录时章还在，停在原地
+    if (!chapter.value) chapterId.value = defaultChapter(found.chapters)
   } catch (err) {
-    error.value = errorMessage(err)
+    if (bookId.value === id) error.value = errorMessage(err)
   } finally {
-    loadingOutline.value = false
+    if (bookId.value === id) loadingOutline.value = false
   }
 }
 
@@ -46,12 +67,23 @@ watch(bookId, (id) => {
   void loadOutline(id)
 })
 
-/** 课件名和节名一样（绝大多数是这样）就不再写一遍 */
-function itemLabel(item: CoursewareItem, section: CoursewareSection) {
-  return item.title.trim() === section.title.trim() ? '放映' : item.title
+/** 「3.1 生活中的编码」拆成节号和名字；没有节号的整个当名字 */
+function splitTitle(title: string) {
+  const m = /^(\d+(?:\.\d+)+)\s*(.+)$/.exec(title.trim())
+  return m ? { no: m[1]!, name: m[2]! } : { no: '', name: title }
 }
 
-function play(item: CoursewareItem, sectionId: number) {
+/** 只有一个课件、名字又和节名一样（绝大多数是这样）：不再写一遍名字，按钮放到右边那一列 */
+function soleItem(section: CoursewareSection) {
+  const [first, ...rest] = section.items
+  return first && !rest.length && first.title.trim() === section.title.trim() ? first : null
+}
+
+function open(item: CoursewareItem, sectionId: number) {
+  if (bookId.value !== null) {
+    lastSections.value = { ...lastSections.value, [bookId.value]: sectionId }
+    storage.set(STORAGE_KEY.COURSEWARE_SECTION, lastSections.value)
+  }
   router.push({ name: 'courseware play', params: { coursewareID: item.id }, query: { book: bookId.value ?? undefined, section: sectionId } })
 }
 
@@ -77,58 +109,82 @@ onMounted(async () => {
 
 <template>
   <div class="oj-page coursewareCatalog">
-    <h1 class="title">课件</h1>
+    <header class="head">
+      <h1 class="title">课件</h1>
+      <n-select v-if="books.length > 1" v-model:value="bookId" :options="bookOptions" aria-label="教材" class="bookSelect" />
+      <span v-else-if="books[0]" class="bookName">{{ books[0].name }}</span>
+    </header>
     <n-spin v-if="loading" size="small" />
+    <n-alert v-else-if="error" type="warning" :bordered="false">{{ error }}</n-alert>
     <n-empty v-else-if="!books.length" description="还没有教材" />
-    <template v-else>
-      <n-tabs :value="bookId ?? undefined" type="line" animated @update:value="(v: number) => (bookId = v)">
-        <n-tab v-for="book in books" :key="book.id" :name="book.id" :tab="book.name" />
-      </n-tabs>
-      <n-alert v-if="error" type="warning" :bordered="false" class="error">{{ error }}</n-alert>
-      <n-spin v-else-if="loadingOutline && !outline" size="small" class="belowTabs" />
-      <n-empty v-else-if="outline && !outline.chapters.length" description="这本教材还没有目录" class="belowTabs" />
-      <div v-else-if="outline" class="chapters">
-        <section v-for="chapter in outline.chapters" :key="chapter.id" class="chapter">
-          <h2 class="chapterTitle">{{ chapter.title }}</h2>
-          <div v-for="section in chapter.sections" :key="section.id" class="section" :class="{ empty: !section.items.length && !section.problems.length }">
-            <div class="lesson">
-              <div class="sectionTitle">{{ section.title }}</div>
-              <div v-if="section.items.length" class="items">
-                <button v-for="item in section.items" :key="item.id" class="item" :title="`放映：${item.title}`" @click="play(item, section.id)">
-                  <Icon icon="ph:play-fill" width="12" class="playIcon" />
-                  <span class="itemTitle">{{ itemLabel(item, section) }}</span>
-                </button>
-              </div>
-              <span v-else class="pending">课件待上传</span>
-            </div>
-            <div v-if="section.problems.length" class="practice">
-              <div class="practiceHead">
-                <span class="practiceLabel">练习 {{ section.problems.length }} 道</span>
-                <span v-if="section.assigned.length" class="assigned">
-                  <Icon icon="ph:check-circle" width="14" class="assignedIcon" />
-                  已发
-                  <span v-for="a in section.assigned" :key="a.className" class="assignedClass">{{ classLabel(a.className) }} {{ a.day.slice(5) }}</span>
-                </span>
-                <n-button size="tiny" secondary type="primary" class="assignButton" @click="assign(section)">布置</n-button>
-              </div>
-              <ul class="problems">
-                <li v-for="p in section.problems" :key="p.id">
-                  <RouterLink
-                    :to="{ name: 'problem', params: { problemID: p.displayId } }"
-                    target="_blank"
-                    class="problem"
-                    :title="`${p.displayId} ${p.title}（新标签打开）`"
-                  >
-                    <span class="problemId">{{ p.displayId }}</span>
-                    <span class="problemTitle">{{ p.title }}</span>
-                  </RouterLink>
-                </li>
-              </ul>
-            </div>
+    <n-spin v-else-if="loadingOutline && outline?.book.id !== bookId" size="small" />
+    <n-empty v-else-if="outline && !outline.chapters.length" description="这本教材还没有目录" />
+    <div v-else-if="outline" class="body">
+      <nav class="chapters" aria-label="章">
+        <button
+          v-for="c in outline.chapters"
+          :key="c.id"
+          class="chapterButton"
+          :class="{ active: c.id === chapterId, blank: c.sections.every(isBlank) }"
+          :aria-current="c.id === chapterId ? 'true' : undefined"
+          @click="chapterId = c.id"
+        >
+          {{ c.title }}
+        </button>
+      </nav>
+      <main v-if="chapter" class="lessons">
+        <n-empty v-if="!chapter.sections.length" description="这一章还没有节" class="noSection" />
+        <template v-for="section in chapter.sections" :key="section.id">
+          <div v-if="isBlank(section)" class="lesson blank">
+            <h2 class="lessonTitle">
+              <span v-if="splitTitle(section.title).no" class="lessonNo">{{ splitTitle(section.title).no }}</span>
+              {{ splitTitle(section.title).name }}
+            </h2>
+            <span class="hint">还没有课件</span>
           </div>
-        </section>
-      </div>
-    </template>
+          <article v-else class="lesson">
+            <div class="row">
+              <h2 class="lessonTitle">
+                <span v-if="splitTitle(section.title).no" class="lessonNo">{{ splitTitle(section.title).no }}</span>
+                {{ splitTitle(section.title).name }}
+                <span v-if="section.id === lastSectionId" class="last">上次打开</span>
+              </h2>
+              <n-button v-if="soleItem(section)" type="primary" class="action" @click="open(soleItem(section)!, section.id)">打开课件</n-button>
+              <span v-else-if="!section.items.length" class="hint">还没有课件</span>
+            </div>
+            <template v-if="!soleItem(section)">
+              <div v-for="item in section.items" :key="item.id" class="row">
+                <span class="itemTitle">{{ item.title }}</span>
+                <n-button type="primary" class="action" :aria-label="`打开课件：${item.title}`" @click="open(item, section.id)">打开课件</n-button>
+              </div>
+            </template>
+            <div v-if="section.problems.length" class="row practice">
+              <div class="practiceMain">
+                <ul class="problems">
+                  <li v-for="p in section.problems" :key="p.id">
+                    <RouterLink
+                      :to="{ name: 'problem', params: { problemID: p.displayId } }"
+                      target="_blank"
+                      class="problem"
+                      :title="`${p.displayId} ${p.title}（新标签打开）`"
+                    >
+                      <span class="problemId">{{ p.displayId }}</span>
+                      <span class="problemTitle">{{ p.title }}</span>
+                    </RouterLink>
+                  </li>
+                </ul>
+                <div v-if="section.assigned.length" class="assigned">
+                  <Icon icon="ph:check-circle" width="15" class="assignedIcon" />
+                  已布置
+                  <span v-for="a in section.assigned" :key="a.className" class="assignedClass">{{ classLabel(a.className) }} {{ a.day.slice(5) }}</span>
+                </div>
+              </div>
+              <n-button class="action" @click="assign(section)">布置练习</n-button>
+            </div>
+          </article>
+        </template>
+      </main>
+    </div>
     <AssignLessonModal
       v-if="assigning && outline"
       v-model:show="showAssign"
@@ -140,179 +196,185 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: var(--oj-ctrl-h);
+  margin-bottom: var(--oj-gap);
+}
+
 .title {
-  margin: 0 0 var(--oj-gap);
+  margin: 0;
   font-size: var(--oj-fs-title);
 }
 
-.error {
-  margin-top: 12px;
+.bookSelect {
+  width: 240px;
 }
 
-.belowTabs {
-  margin-top: 16px;
+.bookName {
+  padding-top: 4px;
+  color: v-bind('theme.textColor3');
+  font-size: var(--oj-fs-body);
+}
+
+.body {
+  display: grid;
+  grid-template-columns: 256px minmax(0, 1fr);
+  gap: 32px;
+  align-items: start;
 }
 
 .chapters {
+  position: sticky;
+  top: 16px;
   display: flex;
   flex-direction: column;
-  gap: 28px;
-  margin-top: 20px;
+  gap: 2px;
 }
 
-.chapterTitle {
-  margin: 0 0 4px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid v-bind('theme.dividerColor');
-  font-size: 17px;
+.chapterButton {
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: v-bind('theme.textColor2');
+  font: inherit;
+  font-size: var(--oj-fs-body);
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
 }
 
-/* 两列：左边「这一节讲什么」（节名 + 课件），右边「讲完练什么」（练习面板）。
-   节名列定宽，所有节的练习面板左边缘对齐；面板吃满剩下的宽度，题目排成几列，
-   八九道题也只占两三行，一本书不会被拉得很长 */
-.section {
-  display: grid;
-  grid-template-columns: 280px minmax(0, 1fr);
-  gap: 24px;
-  align-items: start;
-  padding: 16px 4px;
-  border-bottom: 1px solid v-bind('theme.dividerColor');
+.chapterButton:hover {
+  background: v-bind('theme.hoverColor');
+}
+
+.chapterButton:focus-visible {
+  outline: 2px solid v-bind('theme.primaryColor');
+  outline-offset: -2px;
+}
+
+.chapterButton.blank {
+  color: v-bind('theme.textColor3');
+}
+
+.chapterButton.active {
+  background: v-bind('theme.actionColor');
+  color: v-bind('theme.primaryColor');
+  font-weight: 600;
+}
+
+/* 一章的节连成一整块，节和节之间一条线 */
+.lessons {
+  border: 1px solid v-bind('theme.borderColor');
+  border-radius: var(--oj-radius);
+  background: v-bind('theme.cardColor');
+}
+
+.noSection {
+  padding: 40px 0;
 }
 
 .lesson {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-  min-width: 0;
+  gap: 12px;
+  padding: 20px var(--oj-pad-x);
 }
 
-.sectionTitle {
-  font-size: 15px;
-  font-weight: 500;
+.lesson + .lesson {
+  border-top: 1px solid v-bind('theme.dividerColor');
+}
+
+/* 左边内容、右边动作：所有「打开课件」「布置练习」上下对成一列 */
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 34px;
+}
+
+.action {
+  flex: none;
+  width: 96px;
+}
+
+.lessonTitle {
+  min-width: 0;
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
   line-height: 1.5;
 }
 
-.pending {
+.lessonNo {
+  margin-right: 8px;
+  color: v-bind('theme.primaryColor');
+  font-variant-numeric: tabular-nums;
+}
+
+.last {
+  margin-left: 10px;
   color: v-bind('theme.textColor3');
-  font-size: 13px;
-}
-
-/* 课件和题都没有的节：压成一行灰字，不占地方 */
-.section.empty {
-  padding-top: 10px;
-  padding-bottom: 10px;
-}
-
-.section.empty .lesson {
-  flex-direction: row;
-  align-items: baseline;
-  gap: 12px;
-}
-
-.section.empty .sectionTitle {
-  color: v-bind('theme.textColor3');
+  font-size: var(--oj-fs-meta);
   font-weight: normal;
-}
-
-/* 一节几个课件就竖着排几个；课件名和节名一样时只写「放映」 */
-.items {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  max-width: 100%;
-}
-
-.item {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  max-width: 100%;
-  padding: 4px 14px 4px 5px;
-  border: 1px solid v-bind('theme.borderColor');
-  border-radius: 999px;
-  background: v-bind('theme.cardColor');
-  color: inherit;
-  font: inherit;
-  font-size: var(--oj-fs-sec);
-  cursor: pointer;
-  transition:
-    border-color 0.15s,
-    color 0.15s,
-    background-color 0.15s;
-}
-
-.playIcon {
-  flex: none;
-  box-sizing: content-box;
-  padding: 6px;
-  border-radius: 50%;
-  background: v-bind('theme.primaryColor');
-  color: v-bind('theme.baseColor');
-}
-
-.itemTitle {
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.item:hover {
-  border-color: v-bind('theme.primaryColorHover');
-  color: v-bind('theme.primaryColor');
-}
-
-/* 练习面板：浅底，头一行「练习 N 道 · 已发给哪些班 · 布置」，下面题目横排折行 */
-.practice {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 14px 12px;
-  border-radius: var(--oj-radius);
-  background: v-bind('theme.actionColor');
-  font-size: var(--oj-fs-sec);
-}
-
-.practiceHead {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 22px;
-}
-
-.practiceLabel {
+.hint {
   flex: none;
-  color: v-bind('theme.textColor2');
-  font-weight: 500;
-}
-
-.assigned {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 8px;
-  min-width: 0;
   color: v-bind('theme.textColor3');
-  font-size: 13px;
+  font-size: var(--oj-fs-meta);
 }
 
-.assignedIcon {
-  color: v-bind('theme.successColor');
+/* 课件和题都没有的节：压成一行灰字 */
+.lesson.blank {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 12px;
+  padding-bottom: 12px;
 }
 
-.assignButton {
-  flex: none;
-  margin-left: auto;
+.lesson.blank .lessonTitle {
+  color: v-bind('theme.textColor3');
+  font-size: var(--oj-fs-body);
+  font-weight: normal;
+}
+
+.lesson.blank .lessonNo {
+  color: inherit;
+}
+
+.itemTitle {
+  min-width: 0;
+  font-size: var(--oj-fs-body);
+}
+
+.practice {
+  align-items: flex-start;
+}
+
+.practiceMain {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding-top: 5px;
 }
 
 /* 定宽多列网格：题号一列列对齐，比顺着折行好扫 */
 .problems {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
-  gap: 4px 20px;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 6px 20px;
   margin: 0;
   padding: 0;
+  font-size: var(--oj-fs-sec);
   list-style: none;
 }
 
@@ -322,9 +384,9 @@ onMounted(async () => {
 
 .problem {
   display: flex;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
-  color: v-bind('theme.textColor1');
+  color: v-bind('theme.textColor2');
   text-decoration: none;
 }
 
@@ -346,10 +408,46 @@ onMounted(async () => {
   color: v-bind('theme.primaryColor');
 }
 
+.assigned {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  color: v-bind('theme.textColor3');
+  font-size: var(--oj-fs-meta);
+}
+
+.assignedIcon {
+  color: v-bind('theme.successColor');
+}
+
+/* 窄屏：章的导航横过来，左右滑 */
 @media (max-width: 900px) {
-  .section {
+  .body {
     grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
+    gap: 12px;
+  }
+
+  .chapters {
+    position: static;
+    flex-direction: row;
+    overflow-x: auto;
+  }
+
+  .chapterButton {
+    flex: none;
+    max-width: 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .lesson {
+    padding: 16px;
+  }
+
+  .row {
+    gap: 12px;
   }
 }
 </style>
