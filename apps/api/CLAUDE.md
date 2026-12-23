@@ -59,8 +59,7 @@ route('GET /labelings/:id', optionalAuth, async (c, ok) => {
 ```
 
 handler 只能回 `ok()` / `failure()`（标了 `RawResponse` 的除外）。前端用同一个键 `call(...)`。
-全部 251 条 2026-11-19 迁完，`success()` 已经删了；`check:routes` 见到 `xxxRoutes.get(...)` 这种
-老写法、或者表里有却没注册的键，都会报错。
+`check:routes` 见到 `xxxRoutes.get(...)` 这种老写法、或者表里有却没注册的键，都会报错。
 
 - 比赛那几个路由器是 `Hono<ContestEnv>`，`endpoints()` 跟着它走，`c.get('contest')` 直接拿。
 - handler 的第二个参数叫 `ok`，handler 里别再起同名局部变量。

@@ -3,14 +3,12 @@
 OJ2 是判题狗（Online Judge）的后端重写：Django 6 → Bun + TypeScript，前后端同仓。
 上一代在 `../OnlineJudge/`（Django）和 `../ojnext/`（Vue SPA）。
 
-> **旧栈已不可逆地下线**（`0002_drop_django_leftovers` 删掉了 Django 的框架表并已在生产库
-> 执行完毕，漏网的一张空 `django_migrations` 由 `0014` 补删）。所以「停新栈起旧栈」已经
-> 不是退路，**唯一退路是从数据库备份恢复**。
+> **旧栈已不可逆地下线**，没有「停新栈起旧栈」这条退路，**唯一退路是从数据库备份恢复**
+> （见 `docs/deploy.md`）。
 >
-> **旧仓库仍然零改动**，没有例外 —— 包括修 bug、包括不影响外部接口的内部小修。
-> 所有后续工作，包括在旧仓库里发现的 bug，都只落在 OJ2：先确认 OJ2 是否有对应逻辑、是否
-> 重现了同样的问题，只在 OJ2 里修；旧仓库那边如实告知用户「未处理，按当前政策不动旧仓库」，
-> 不要顺手改掉。冻结的理由现在只剩「留作参照、别分散精力」，不再是回滚保证。
+> **旧仓库零改动**，没有例外 —— 包括修 bug、包括不影响外部接口的内部小修。冻结是为了
+> 留作参照、别分散精力。在旧仓库里发现 bug 时：先确认 OJ2 是否有对应逻辑、是否重现了同样的
+> 问题，只在 OJ2 里修；旧仓库那边如实告知用户「未处理，按当前政策不动旧仓库」。
 
 细节文档（`CLAUDE.md` 只留日常要记住的，展开都在这几份里）：
 
@@ -23,59 +21,45 @@ OJ2 是判题狗（Online Judge）的后端重写：Django 6 → Bun + TypeScrip
 | `docs/ast-rules.md` | 动 AST 代码规则、升级 tree-sitter |
 | `docker/judge/README.md` | 换判题沙箱镜像、升语言版本（gcc / Python …） |
 | `docker/data-analysis/README.md` | 「数据分析」运行器：换库版本、改 runner、上服务器（另一个自建镜像） |
-| `docs/specs/` | 设计文档：后端重写、课堂求助与协作编辑、题目详情页重设计（动题目页之前必读）、「数据分析」新板块 |
+| `docs/specs/` | 设计文档，一个板块一份（课件、改错题、数据标注、训练模型、数据分析、协作编辑、题目页……）；题目页那份动之前必读 |
 
 ## 本机环境
 
-**Docker 可用，全套依赖都能在本机跑起来**（PostgreSQL、Redis、判题沙箱），
-镜像也能在本机构建并完整演练上线。这一点和上一代不同，别沿用「本机跑不起来后端」的旧假设。
+开发机上有 Docker，**全套依赖都能在本机跑起来**（PostgreSQL、Redis、判题沙箱），
+镜像也能在本机构建并完整演练上线。
 
 首次要先建 `.env`（照 `.env.example`）。判题机 token 两边必须一致：
 `.env` 的 `JUDGE_SERVER_TOKEN` 和 `docker/.env` 的 `OJ2_JUDGE_TOKEN`。
 
 **Bun 版本是锁死的**：单二进制把运行时一起打进去，CI 装的是几、线上跑的就是几。
-升级要改三处 —— 根 `package.json` 的 `packageManager`（CI 的 setup-bun 读它）和
+升级要改三处 —— 根 `package.json` 的 `packageManager`（两套 CI 都读它）和
 `@types/bun`、`docker/Dockerfile` 的 `oven/bun:x.y.z` —— 然后 `bun install`。
 `bunfig.toml` 设了 `minimumReleaseAge = "3d"`，新发布不满 3 天的包装不上，`@types/bun` 除外。
 
 常用检查（其余脚本见各 `package.json`）：
 
 ```bash
-bunx vp run verify                            # 格式、lint、前后端类型检查、路由遮蔽一次跑完，带缓存
-cd apps/web && bun run type-check             # 前端类型检查（单跑只认这个，见下面 ⚠️）
+bunx vp run verify                            # 格式、lint、前后端类型检查、路由遮蔽、AST 节点一次跑完，带缓存
+cd apps/web && bun run type-check             # 前端类型检查（单跑只认这个脚本）
 ```
 
 **lint 和任务编排走 Vite+**（`vite-plus`，`vp` 命令），**格式化走 Bun 自带的 `bun fmt`**，
-配置都只在根目录的 `vite.config.ts` 一份：`fmt` 块（Oxfmt 的写法，`bun fmt` 直接读它；
-`semi: false`、`singleQuote: true`、`printWidth: 160`）、`lint` 块（Oxlint，`denyWarnings`）、`run.tasks`
-（`verify` 和它依赖的四个检查）。**别用 `vp fmt` / `vp check`**：Oxfmt 和 `bun fmt` 只在
+配置都只在根目录的 `vite.config.ts` 一份（`fmt` / `lint` / `run.tasks` 三块，理由写在那边的注释里）。
+**别用 `vp fmt` / `vp check`**：Oxfmt 和 `bun fmt` 只在
 长 CSS 值列表的折行上不一样，混着跑会把 `apps/web/public/style.css`、`apps/web/src/oj/learn/learn.css` 来回改
 （`vp fmt --list-different` 能列出当前受影响的文件）。前端自己的构建
 配置在 `apps/web/vite.config.ts`，和根目录那份无关。
 
-- 格式化只管代码：`.md` / `.yml` / `.json` / `.toml` 在 `fmt.ignorePatterns` 里排掉了
-  （文档的中文表格、compose 的逐行注释是手排的），`src/db/meta/` 快照和 unplugin 的两个
-  `.d.ts` 也排掉了。
-- **`run.tasks` 里一律经 `bun run <脚本>` 调**，不直接写 `tsc`：命令只在各包的 `package.json`
-  写一份；前端那条还要带 `--runExternalCode`，漏了就是下面 ⚠️ 说的那种假通过。
+- 格式化只管代码，`.md` / `.yml` / `.json` / `.toml` 是手排的，不归它管。
 - 任务名不能和根 `package.json` 的脚本重名（Vite+ 直接报错），所以 `verify` 没有对应的
   `bun run` 脚本，用 `bunx vp run verify`。
 - 缓存在 `node_modules/.vite/task-cache`，按读到的文件内容做指纹；怀疑缓存不对时删掉它。
 - **改完代码顺手跑一下 `bun run fmt`**。
 
-⚠️ **前端类型检查只能走 `bun run type-check` 这个脚本。** 它是 TypeScript 7.1 的 `tsc` +
-Vue 官方的 content mapper（`@vue/content-mapper`，取代了 vue-tsc），看起来等价的几条路子都不对：
-`tsc -p tsconfig.json` 检查 0 个文件（那个 tsconfig 是 `files: []` + references 的壳，真正的配置在
-`tsconfig.app.json`）；不加 `--runExternalCode` 时 mapper 被忽略，所有 `.vue` 都报「找不到模块」；
-`vite build` 根本不做类型检查。改完 .vue / .ts 别拿构建当验证。
+⚠️ **前端类型检查只能走 `bun run type-check` 这个脚本。** 裸 `tsc -p tsconfig.json` 检查 0 个文件、
+`vite build` 不做类型检查，两个都会假通过。原因、报错怎么改，见 `apps/web/CLAUDE.md`。
 
-mapper 比 vue-tsc 严：组件没声明的属性、`v-model` 写回的类型（`n-input-number` 清空回 `null`、
-`n-checkbox-group` 回 `(string | number)[]`）都查。前者删掉多余属性，后者拆成
-`:value` + `@update:value` 自己收窄（现成写法：`(v) => (x = v ?? x)`、`v.filter(守卫)`），
-别加 `as`。它还在 4.0 alpha，钉的是精确版本，升级前先读它的 changelog。
-
-**不要写测试** —— 沿用上一代的项目约定。验证靠实跑：起服务、打接口、看结果。
-本机 Docker 全套都能起，实跑的成本比想象中低。
+**不要写测试** —— 项目约定。验证靠实跑：起服务、打接口、看结果。
 
 ## 提交
 
@@ -95,7 +79,8 @@ GitHub 那份只剩手动触发的备用路线。见 `docs/deploy.md`。
 
 ### 判题状态码不能改
 
-`apps/api/src/judge/status.ts` 和 `apps/web/src/utils/constants.ts` 必须一致。
+唯一的一份在 `packages/contract/src/judge-status.ts`：后端 `judge/status.ts` 从那里再导出，前端
+`utils/constants.ts` 的 `SubmissionStatus` 有编译期断言，漏跟会编译不过。
 这些整数是**落库的值**：12 万条历史提交的 `submission.result` 就是它们，判题沙箱回的也是
 这套编码，所以只能新增、不能改已有的含义。题目表情 reaction 的语义 key 同理。
 
@@ -115,7 +100,7 @@ Python 合并迁移、换镜像后的 smoke 这些细节在 `apps/api/CLAUDE.md`
 
 ### 比赛只有 ACM 模式
 
-没有 OI。上一代残留的 OI 分支在阶段 0 已经砍掉，不要「顺手补回来」。
+没有 OI，也不要补。
 
 ### 前端基线是 Chrome 105
 

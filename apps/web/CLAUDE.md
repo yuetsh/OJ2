@@ -1,12 +1,9 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
-
 ## Project Overview
 
-**OJ2 的前端**（`OJ2/apps/web`），起点是上一代 `ojnext/` 的代码，之后大部分页面已重写
-（`ojnext` 与 `../OnlineJudge` 都已下线且**完全冻结，一行都不改**）。Vue 3 + TypeScript，
-Vite（Rolldown 内核）、Naive UI、Pinia、Vue Router。
+**OJ2 的前端**（`apps/web`）：Vue 3 + TypeScript，Vite（Rolldown 内核）、Naive UI、Pinia、
+Vue Router。后端在 `../api`，前后端共用的契约在 `../../packages/contract`。
 
 **浏览器基线是 Chrome 105**（机房部分电脑那一档，其余更新 —— 按最低那档定基线）：
 
@@ -34,16 +31,17 @@ bun run type-check     # 类型检查。改完 .vue / .ts 必须跑这个
 bun run build          # 生产构建
 ```
 
-⚠️ **验证只认 `bun run type-check`**（TS 7.1 `tsc --runExternalCode` + `@vue/content-mapper`，
-配置在 `tsconfig.app.json` 的 `contentMappers`）。`tsc -p tsconfig.json` 会**静默通过**——那个
-tsconfig 是 `files: []` + references 的壳；漏了 `--runExternalCode` 则所有 `.vue` 都「找不到模块」；
-`vite build` 也不做类型检查。mapper 是 `node` 起的子进程，跑检查的机器要有 node。
-它比 vue-tsc 严在哪、报了怎么改，见根目录 `CLAUDE.md`。
+⚠️ **验证只认 `bun run type-check`**（TS 7.1 `tsc --runExternalCode` + Vue 官方的
+`@vue/content-mapper`，配置在 `tsconfig.app.json` 的 `contentMappers`）。`tsc -p tsconfig.json` 会
+**静默通过**——那个 tsconfig 是 `files: []` + references 的壳；漏了 `--runExternalCode` 则所有
+`.vue` 都「找不到模块」；`vite build` 也不做类型检查。mapper 是 `node` 起的子进程，跑检查的机器要有 node。
 
-不写测试（沿用项目约定），验证靠实跑。格式化（`bun fmt`）和 lint（Vite+）的**脚本在仓库根目录**
-（`cd ../.. && bun run fmt` / `bun run lint`，一把把后端、契约、前端全过一遍），配置在
-根目录的 `vite.config.ts`，不是本目录那份（本目录的 `vite.config.ts` 只管前端构建）。
-别用 `vp fmt`，原因见根目录 `CLAUDE.md`。
+mapper 查得很严：组件没声明的属性、`v-model` 写回的类型（`n-input-number` 清空回 `null`、
+`n-checkbox-group` 回 `(string | number)[]`）都查。前者删掉多余属性，后者拆成
+`:value` + `@update:value` 自己收窄（现成写法：`(v) => (x = v ?? x)`、`v.filter(守卫)`），
+别加 `as`。它还在 4.0 alpha，钉的是精确版本，升级前先读它的 changelog。
+
+格式化和 lint 的脚本、配置都在仓库根目录（见根目录 `CLAUDE.md`），本目录的 `vite.config.ts` 只管前端构建。
 
 ## Architecture
 
@@ -70,24 +68,22 @@ Each feature module (under `oj/` or `admin/`) typically has:
 API 调用不按模块分：学生端全在 `oj/api.ts`、后台全在 `admin/api.ts`、
 跨端的（登录、资料、标签、验证码）在 `shared/api.ts`。
 
-Shared logic lives in `shared/`:
-- `store/` — Pinia stores: `user` (auth/roles), `config` (site-wide settings), `authModal` (登录框、注册框开没开), `collab` (help-request queue + collab room), `achievement` (解锁弹窗队列), `myFlowchart` (题面「你画的流程图」那张 A/S 图的 mermaid 源码)
-- `composables/` — `aiStream`, `pagination` (URL-synced), `websocket` (reconnect + heartbeat), `collabDoc` (Yjs binding for the collab channel), `configUpdate` (WS-pushed config sync), `useMermaid` (lazy Mermaid render，渲染器是 pele 不是 mermaid), `darkTransition` (View Transitions，111 以下走降级分支), `leaveStudents` (课堂任务的「请假」), `problemJump` (按题号直达), `teacherHelp` (老师接单 / 打开学生编辑器), `chartTheme`, `breakpoints`, `rarity`
-- `layout/` — `default.vue` and `admin.vue` layout wrappers
-- `api.ts` — shared API calls (auth, profile, tags, captcha)
+Shared logic lives in `shared/`（`store/`、`composables/`、`layout/`、`components/`、`api.ts`）。
+多数文件头上有注释写它管什么。名字上看不出来的几处：
+
+- `composables/useMermaid` — 渲染器是 pele，不是 mermaid
+- `composables/darkTransition` — View Transitions，Chrome 111 以下走降级分支
+- `composables/dark` — 全站共用的 `useDark`，自动导入时盖掉 VueUse 的同名函数
+- `composables/collabDoc` + `store/collab` — 课堂求助的协作房间（Yjs）和求助队列
+- `store/lesson` — 学生这节课要做的题；`composables/lessonUpdate` 收老师课上改题的推送
+- `composables/leaveStudents` — 课堂任务的「请假」
+- `store/myFlowchart` — 题面「你画的流程图」那张 A/S 图的 mermaid 源码
 
 ### Auto-Imports
 
-Configured via `unplugin-auto-import` and `unplugin-vue-components`. You do **not** need to manually import:
-- Vue APIs (`ref`, `computed`, `watch`, etc.)
-- Vue Router (`useRouter`, `useRoute`)
-- Pinia (`defineStore`, `storeToRefs`)
-- VueUse composables
-- Naive UI composables (`useDialog`, `useMessage`, `useNotification`, `useLoadingBar`)
-- Naive UI components (all `N*` components)
-- Naive UI types (`DataTableColumn`, `FormRules`, `FormItemRule`, `SelectOption`, `UploadCustomRequestOptions`, `UploadFileInfo`, `MenuOption`, `DropdownOption`)
-
-Generated type declaration files: `src/auto-imports.d.ts`, `src/components.d.ts`.
+Vue / Vue Router / Pinia / VueUse 的 API、Naive UI 的组件和 `useMessage` 这类组合式函数、
+常用的 Naive UI 类型都是自动导入的，不用手写 import。完整清单看 `vite.config.ts` 的 `AutoImport`，
+要用清单之外的 Naive UI 类型就加进去。
 
 ### Path Aliases
 
@@ -150,15 +146,11 @@ return contract("GET /problems/:id", problemDetailSchema, value)
 
 - `info` 按采样键集收紧后，124192 条提交里 9163 条（RE、TLE、MLE 全中）对不上，
   被 union 的空对象分支**静默剥成 `{}`**，管理员的测试点表格无声消失；
-- `exercise.data` 按题型收紧后，后端读路径（`routes/content.ts` 硬 parse）变成
-  一道闸，一行脏数据能让整条练习列表 500。
+- `exercise.data` 按题型收紧后，一行脏数据让整条练习列表 500。
 
-**后端出参已经不 `parse` 了**（原来 136 处，全部改成 `satisfies`；撤的时候炸出两个
-一直存在的线上 500，见 `../api/CLAUDE.md` 的「出参不 `parse`，用 `satisfies`」）。
-所以现在收紧一个字段的直接后果落在 **`tsc` 编译期**，而不再是运行时 500 —— 这是好事，
-但别因此就放心大胆收：契约里的形状仍然要对得上库里的存量数据，前端拿到对不上的值
-一样会渲染错。收紧任何字段之前，拿根目录那份生产备份把全量数据跑一遍，
-尤其要看**空值**而不只是键集合。
+后端出参不 `parse`（见 `../api/CLAUDE.md`），所以收紧字段时 `tsc` 只查得出代码对不上；库里的
+存量数据对不上，后端照样放行，前端就渲染错。**收紧任何字段之前，用 `docker/pull-prod.sh` 把生产库拉到
+本机，拿全量数据跑一遍**，尤其要看**空值**而不只是键集合。细节在 `../../docs/contract.md`。
 
 ### 时间一律按东八区展示，不跟浏览器走
 
@@ -173,9 +165,10 @@ return contract("GET /problems/:id", problemDetailSchema, value)
 实现是「平移固定偏移 + 读 `getUTC*`」，不用 `Intl` 的时区选项：东八区没有夏令时，
 纯算术在表格里逐格调用也不费事，和后端 `time.ts` 算得一模一样。
 
-**`n-date-picker` 要平移**（`admin/contest/detail.vue`、`admin/problemset/edit.vue`）：
-Naive 的日期选择器按浏览器本地时区渲染、没有 `timezone` 属性，所以绑定值走
-`toPickerValue()`，取回来走 `fromPickerValue()`。显示时间不要用这对函数。
+**`n-date-picker` 绑时间戳时要平移**：Naive 的日期选择器按浏览器本地时区渲染、没有
+`timezone` 属性，所以绑定值走 `toPickerValue()`，取回来走 `fromPickerValue()`
+（例子：`admin/contest/detail.vue`）。绑 `formatted-value` 文本的不经过时区，不用平移
+（例子：`admin/task/components/LessonEditModal.vue`）。显示时间不要用这对函数。
 
 ### Key Utilities
 
@@ -184,7 +177,6 @@ Naive 的日期选择器按浏览器本地时区渲染、没有 `timezone` 属�
 - `utils/contract.ts` — 运行时契约闸门，见上
 - `utils/functions.ts` — `parseTime` / `zonedParts` / `zonedYear`（东八区时间口径，见上）、
   `duration`、压缩与剪贴板等杂项
-- `utils/judge.ts` — Judge-related utilities
 - `shared/richText.ts` — 后台富文本（`shared/components/TextEditor.vue`，Tiptap）的扩展配置。
   库里是 wangEditor 时代的 HTML，Tiptap 认不出的东西打开再保存就悄悄没了 —— **动扩展之前
   拿全量存量内容做一遍往返比对**（HTML → Tiptap → HTML，再过 markdown-it 比学生看到的），
@@ -218,10 +210,4 @@ Routes are defined in `src/routes.ts` with two root routes: `ojs` (user-facing) 
 - Yjs over the `/ws/collab` channel for classroom help requests and collaborative
   code editing (students raise a hand, teachers join their editor). The server is a
   dumb relay — it authenticates, assigns rooms, and forwards frames without parsing
-  them. See `docs/specs/2026-08-28-collab-help-request-design.md`.
-
-## Related Repository
-
-后端就在同一个仓库的 `../api`（Bun + Hono + Drizzle，编译成单二进制），
-契约在 `../../packages/contract`。**不要再去看 `OnlineJudge/`** —— 那是已下线的
-Django 后端，只作参照、完全冻结。详见 `../../CLAUDE.md`。
+  them. See `../../docs/specs/2026-08-28-collab-help-request-design.md`.
