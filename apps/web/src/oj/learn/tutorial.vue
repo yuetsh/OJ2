@@ -282,7 +282,7 @@ useMascotGuide(() => {
             </div>
             <h1 class="h1">{{ parts.kp }}</h1>
             <div v-if="parts.scene" class="scene">{{ parts.scene }}</div>
-            <TutorialCoursewares v-if="tutorial.coursewares.length" :items="tutorial.coursewares" label="课堂课件" class="coursewares" />
+            <TutorialCoursewares v-if="tutorial.coursewares.length" :items="tutorial.coursewares" label="课件" class="coursewares" />
             <TutorialBody
               :segments="parsed.segments"
               :lang="type"
@@ -355,7 +355,7 @@ useMascotGuide(() => {
         <div v-if="tutorial.project" class="crumb muted">{{ tutorial.project }}</div>
         <h1 class="h1 small">{{ parts.kp }}</h1>
         <div v-if="parts.scene" class="scene">{{ parts.scene }}</div>
-        <TutorialCoursewares v-if="tutorial.coursewares.length" :items="tutorial.coursewares" label="课堂课件" class="coursewares" />
+        <TutorialCoursewares v-if="tutorial.coursewares.length" :items="tutorial.coursewares" label="课件" class="coursewares" />
         <TutorialBody
           :segments="parsed.segments"
           :lang="type"

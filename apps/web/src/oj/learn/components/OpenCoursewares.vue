@@ -3,7 +3,7 @@ import type { OpenCoursewareSection } from '@oj2/contract'
 import TutorialCoursewares from './TutorialCoursewares.vue'
 
 /**
- * 自学首页的「课堂课件」：老师打开了「学生可看」的，按教材的章列。
+ * 自学首页的「课件」：老师打开了「学生可看」的，按教材的章列。
  * 平时只露最后一章（多半就是最近在讲的），别把下面的课程地图挤没了；要看前面的点「全部」。
  */
 const props = defineProps<{ sections: OpenCoursewareSection[] }>()
@@ -27,7 +27,7 @@ const shown = computed(() => (all.value ? chapters.value : chapters.value.slice(
 <template>
   <section class="open">
     <div class="head">
-      <h2 class="title">课堂课件</h2>
+      <h2 class="title">课件</h2>
       <n-button v-if="chapters.length > 1" text size="small" @click="all = !all">{{ all ? '收起' : `全部 ${count} 个` }}</n-button>
     </div>
     <div v-for="c in shown" :key="c.key" class="chapter">
