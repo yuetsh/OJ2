@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
+import { useThemeVars } from 'naive-ui'
 import type { AdminCourseware, CoursewareBook, CoursewareOutline, LessonLanguage, LessonMode, SaveCoursewareOutlineRequest } from '@oj2/contract'
 import { COURSEWARE_MAX_BYTES, COURSEWARE_MAX_ITEMS, COURSEWARE_MAX_PROBLEMS, COURSEWARE_MAX_TUTORIALS, COURSEWARE_TITLE_MAX, displayName } from '@oj2/contract'
 import { getTutorials } from 'oj/api'
@@ -28,6 +29,8 @@ import { parseOutline } from './outline'
  * 一本教材的目录（设计第 6 节）：章 → 节 → 课件。粘贴书的目录文本一次生成章节，之后改名、调顺序、增删；
  * 节里还可以挂讲完要练的题（选题弹框挑），上课时一键发成课堂任务（设计第 11 节）。
  *
+ * 左边选章、右边只列这一章的节，和前台目录一个样子；节里「课件」「题目」「自学课」各占一行。选中的章记在地址里，刷新还在。
+ *
  * 课件就在它所在的那一节里管，没有单独的课件库（设计第 14 节）：一个课件只属于一节，一节可以有几个，也可以没有。
  * - 上传、换文件、改名、删除、「学生可看」：马上生效。上传要挂到节上，所以顺手把整本目录存一次。
  * - 章节的标题和顺序、课件挪到别的节、挂的题、对应的自学课（设计第 15 节）：改完点「保存」才生效，整本只有这一个「保存」。
@@ -39,6 +42,9 @@ const bookId = computed(() => Number(props.bookID))
 const message = useMessage()
 const dialog = useDialog()
 const userStore = useUserStore()
+const theme = useThemeVars()
+const route = useRoute()
+const router = useRouter()
 
 interface ItemState {
   id: number
@@ -72,6 +78,9 @@ interface ChapterState {
 let nextKey = 1
 const book = ref<CoursewareBook | null>(null)
 const chapters = ref<ChapterState[]>([])
+/** 右边列的是第几章。按位置记：存一次目录，章的 key 就全换了 */
+const chapterIndex = ref(Math.max(0, (Number(route.query.chapter) || 1) - 1))
+const chapter = computed(() => chapters.value[chapterIndex.value] ?? null)
 /** 课件的检查结果、大小这些，目录里没有，按 id 查 */
 const details = ref(new Map<number, AdminCourseware>())
 /** 能挂的自学课，按那门课的顺序 */
@@ -107,6 +116,11 @@ function fromOutline(outline: CoursewareOutline) {
     })),
   }))
   saved.value = JSON.stringify(toRequest())
+  clampChapter()
+}
+
+function clampChapter() {
+  chapterIndex.value = Math.max(0, Math.min(chapterIndex.value, chapters.value.length - 1))
 }
 
 function toRequest(): SaveCoursewareOutlineRequest {
@@ -126,7 +140,16 @@ function toRequest(): SaveCoursewareOutlineRequest {
 }
 
 const dirty = computed(() => !loading.value && JSON.stringify(toRequest()) !== saved.value)
-const blankTitle = computed(() => chapters.value.some((ch) => !ch.title.trim() || ch.sections.some((s) => !s.title.trim())))
+const isBlank = (ch: ChapterState) => !ch.title.trim() || ch.sections.some((s) => !s.title.trim())
+
+/** 有标题空着就存不了。空的那一章不一定正开着，顺手切过去 */
+function warnBlankTitle(text: string) {
+  const index = chapters.value.findIndex(isBlank)
+  if (index < 0) return false
+  if (chapter.value && !isBlank(chapter.value)) chapterIndex.value = index
+  message.warning(text)
+  return true
+}
 
 async function load() {
   loading.value = true
@@ -158,10 +181,7 @@ async function deleteDropped(ids: number[]) {
 }
 
 async function save({ quiet = false } = {}) {
-  if (blankTitle.value) {
-    message.warning('有章或节的标题是空的')
-    return false
-  }
+  if (warnBlankTitle('有章或节的标题是空的')) return false
   saving.value = true
   try {
     const request = toRequest()
@@ -191,6 +211,12 @@ function move<T>(list: T[], index: number, delta: number) {
 
 function addChapter() {
   chapters.value.push({ key: nextKey++, title: '', sections: [{ key: nextKey++, title: '', items: [], problems: [], tutorials: [] }] })
+  chapterIndex.value = chapters.value.length - 1
+}
+
+function moveChapter(delta: number) {
+  move(chapters.value, chapterIndex.value, delta)
+  chapterIndex.value += delta
 }
 
 function addSection(chapter: ChapterState) {
@@ -208,6 +234,7 @@ function removeChapter(index: number) {
   const items = chapter.sections.flatMap((s) => s.items)
   if (items.length && !window.confirm(dropWarning(chapter.title, '章', items))) return
   chapters.value.splice(index, 1)
+  clampChapter()
 }
 
 function removeSection(chapter: ChapterState, index: number) {
@@ -216,16 +243,31 @@ function removeSection(chapter: ChapterState, index: number) {
   chapter.sections.splice(index, 1)
 }
 
-/** 「移到…」里列的节：按章分组，不列它现在在的这一节 */
-function moveOptions(from: SectionState) {
-  return chapters.value
+/** 课件那一行的「更多」。「移到」按章分组，不列它现在在的这一节 */
+function moreOptions(section: SectionState, index: number): DropdownOption[] {
+  const targets = chapters.value
     .map((ch) => ({
-      type: 'group' as const,
       key: `chapter-${ch.key}`,
       label: ch.title || '（没写标题的章）',
-      children: ch.sections.filter((s) => s !== from).map((s) => ({ label: s.title || '（没写标题的节）', value: s.key })),
+      children: ch.sections.filter((s) => s !== section).map((s) => ({ label: s.title || '（没写标题的节）', key: `to-${s.key}` })),
     }))
     .filter((g) => g.children.length)
+  return [
+    { label: '改名', key: 'rename' },
+    ...(index > 0 ? [{ label: '上移', key: 'up' }] : []),
+    ...(index < section.items.length - 1 ? [{ label: '下移', key: 'down' }] : []),
+    ...(targets.length ? [{ label: '移到', key: 'move', children: targets }] : []),
+    { type: 'divider', key: 'divider' },
+    { label: '删除', key: 'remove', props: { style: { color: theme.value.errorColor } } },
+  ]
+}
+
+function onMore(key: string | number, section: SectionState, item: ItemState, index: number) {
+  if (key === 'rename') openDetail(item.id)
+  else if (key === 'up') move(section.items, index, -1)
+  else if (key === 'down') move(section.items, index, 1)
+  else if (key === 'remove') removeItem(item)
+  else if (String(key).startsWith('to-')) moveItem(section, item, Number(String(key).slice(3)))
 }
 
 function moveItem(from: SectionState, item: ItemState, key: number) {
@@ -241,6 +283,7 @@ function moveItem(from: SectionState, item: ItemState, key: number) {
 }
 
 function applyPaste() {
+  const first = chapters.value.length
   for (const parsed of pastePreview.value) {
     chapters.value.push({
       key: nextKey++,
@@ -248,6 +291,7 @@ function applyPaste() {
       sections: parsed.sections.map((title) => ({ key: nextKey++, title, items: [], problems: [], tutorials: [] })),
     })
   }
+  chapterIndex.value = first
   pasteText.value = ''
   showPaste.value = false
 }
@@ -311,13 +355,12 @@ function othersName(id: number) {
 }
 
 const problemCount = (c: AdminCourseware) => c.compat.issues.length + c.refs.external.length + c.refs.relative.length
+/** 没查出问题的不标，标出来的才显眼 */
+const flagged = (c: AdminCourseware | undefined) => !!c && (problemCount(c) > 0 || c.downlevel.failedBlocks > 0)
 
 function pickFile(target: FileTarget) {
   // 上传完要把目录存一次，标题空着存不了：先说清楚，别等传完才发现
-  if (target.section && blankTitle.value) {
-    message.warning('有章或节的标题是空的，先填好再上传')
-    return
-  }
+  if (target.section && warnBlankTitle('有章或节的标题是空的，先填好再上传')) return
   const choose = () => {
     fileTarget.value = target
     fileInput.value?.click()
@@ -422,7 +465,7 @@ function removeItem(item: ItemState) {
 
 /** 预览开在新标签：目录可能还有没保存的改动 */
 function previewTo(item: ItemState) {
-  return { name: 'courseware play', params: { coursewareID: item.id }, query: { from: `/admin/courseware/book/${bookId.value}` } }
+  return { name: 'courseware play', params: { coursewareID: item.id }, query: { from: route.fullPath } }
 }
 
 onBeforeRouteLeave(() => !dirty.value || window.confirm('目录还没保存，确定离开？'))
@@ -430,6 +473,7 @@ useEventListener(window, 'beforeunload', (event: BeforeUnloadEvent) => {
   if (dirty.value) event.preventDefault()
 })
 
+watch(chapterIndex, (index) => void router.replace({ query: { ...route.query, chapter: index + 1 } }))
 watch(bookId, load, { immediate: true })
 </script>
 
@@ -455,90 +499,122 @@ watch(bookId, load, { immediate: true })
 
     <CoursewareRequirements v-if="chapters.length" class="requirements" />
 
-    <div class="chapters">
-      <n-card v-for="(chapter, ci) in chapters" :key="chapter.key" size="small" class="chapter">
-        <div class="row chapterRow">
-          <n-input v-model:value="chapter.title" placeholder="章的标题" maxlength="200" class="title" />
+    <div v-if="chapters.length" class="body">
+      <nav class="chapters" aria-label="章">
+        <button
+          v-for="(ch, ci) in chapters"
+          :key="ch.key"
+          class="chapterButton"
+          :class="{ active: ci === chapterIndex }"
+          :aria-current="ci === chapterIndex ? 'true' : undefined"
+          @click="chapterIndex = ci"
+        >
+          {{ ch.title || '（没写标题）' }}
+        </button>
+        <n-button dashed class="addChapter" @click="addChapter">加一章</n-button>
+      </nav>
+
+      <main v-if="chapter" class="chapter">
+        <div class="head chapterHead">
+          <n-input v-model:value="chapter.title" size="large" placeholder="章的标题" maxlength="200" class="title chapterTitle">
+            <template #suffix><Icon icon="ph:pencil-simple" class="pencil" /></template>
+          </n-input>
           <n-button-group size="small">
-            <n-button :disabled="ci === 0" title="上移" @click="move(chapters, ci, -1)"><Icon icon="ph:arrow-up" /></n-button>
-            <n-button :disabled="ci === chapters.length - 1" title="下移" @click="move(chapters, ci, 1)"><Icon icon="ph:arrow-down" /></n-button>
+            <n-button :disabled="chapterIndex === 0" title="这一章上移" @click="moveChapter(-1)"><Icon icon="ph:arrow-up" /></n-button>
+            <n-button :disabled="chapterIndex === chapters.length - 1" title="这一章下移" @click="moveChapter(1)"><Icon icon="ph:arrow-down" /></n-button>
           </n-button-group>
-          <n-button size="small" type="error" ghost @click="removeChapter(ci)">删这一章</n-button>
+          <n-button size="small" type="error" ghost @click="removeChapter(chapterIndex)">删这一章</n-button>
         </div>
 
-        <div v-for="(section, si) in chapter.sections" :key="section.key" class="section">
-          <div class="row">
-            <n-input v-model:value="section.title" size="small" placeholder="节的标题" maxlength="200" class="title" />
+        <section v-for="(section, si) in chapter.sections" :key="section.key" class="section">
+          <div class="head">
+            <n-input v-model:value="section.title" placeholder="节的标题" maxlength="200" class="title sectionTitle">
+              <template #suffix><Icon icon="ph:pencil-simple" class="pencil" /></template>
+            </n-input>
             <n-button-group size="small">
-              <n-button :disabled="si === 0" title="上移" @click="move(chapter.sections, si, -1)"><Icon icon="ph:arrow-up" /></n-button>
-              <n-button :disabled="si === chapter.sections.length - 1" title="下移" @click="move(chapter.sections, si, 1)"
+              <n-button :disabled="si === 0" title="这一节上移" @click="move(chapter.sections, si, -1)"><Icon icon="ph:arrow-up" /></n-button>
+              <n-button :disabled="si === chapter.sections.length - 1" title="这一节下移" @click="move(chapter.sections, si, 1)"
                 ><Icon icon="ph:arrow-down"
               /></n-button>
             </n-button-group>
-            <n-button size="small" quaternary type="error" @click="removeSection(chapter, si)">删</n-button>
+            <n-button size="small" quaternary type="error" @click="removeSection(chapter, si)">删这一节</n-button>
           </div>
-          <div v-for="(item, ii) in section.items" :key="item.id" class="courseware">
-            <Icon icon="ph:file-html" width="18" class="fileIcon" />
-            <span class="coursewareTitle" :title="item.title">{{ item.title }}</span>
-            <button v-if="details.get(item.id)" class="checks" title="看检查结果" @click="openDetail(item.id)">
-              <CoursewareChecks :courseware="details.get(item.id)!" compact />
-            </button>
-            <span v-if="othersName(item.id)" class="owner">{{ othersName(item.id) }}</span>
-            <span class="grow" />
-            <VisibleSwitch
-              v-if="details.get(item.id)"
-              :id="item.id"
-              :title="item.title"
-              :visible="details.get(item.id)!.studentVisible"
-              @change="(v) => setVisible(item.id, v)"
-            />
-            <n-button-group v-if="section.items.length > 1" size="tiny">
-              <n-button :disabled="ii === 0" title="上移" @click="move(section.items, ii, -1)"><Icon icon="ph:arrow-up" /></n-button>
-              <n-button :disabled="ii === section.items.length - 1" title="下移" @click="move(section.items, ii, 1)"><Icon icon="ph:arrow-down" /></n-button>
-            </n-button-group>
-            <RouterLink v-slot="{ href }" :to="previewTo(item)" custom>
-              <n-button size="tiny" tag="a" :href="href" target="_blank">预览</n-button>
-            </RouterLink>
-            <n-button size="tiny" :loading="uploading && fileTarget?.item?.id === item.id" :disabled="uploading" @click="pickFile({ item })">换文件</n-button>
-            <n-button size="tiny" @click="openDetail(item.id)">改名</n-button>
-            <n-popselect
-              :value="null"
-              :options="moveOptions(section)"
-              trigger="click"
-              scrollable
-              @update:value="(key: number | null) => key !== null && moveItem(section, item, key)"
-            >
-              <n-button size="tiny">移到…</n-button>
-            </n-popselect>
-            <n-button size="tiny" type="error" ghost @click="removeItem(item)">删除</n-button>
-          </div>
-          <div v-if="section.problems.length" class="items">
-            <span v-for="(problem, pi) in section.problems" :key="problem.id" class="item problem">
-              <b>{{ problem.id }}</b>
-              {{ problem.title }}
-              <n-button text size="tiny" type="error" title="从这一节摘掉" @click="section.problems.splice(pi, 1)"><Icon icon="ph:x" /></n-button>
-            </span>
-          </div>
-          <div v-if="section.tutorials.length" class="items">
-            <span v-for="(t, ti) in section.tutorials" :key="t.id" class="item tutorial" :title="t.title">
-              自学：{{ splitTitle(t.title).kp }}
-              <n-button text size="tiny" type="error" title="从这一节摘掉" @click="section.tutorials.splice(ti, 1)"><Icon icon="ph:x" /></n-button>
-            </span>
-          </div>
-          <div class="items">
+
+          <div class="line">
+            <span class="label">课件</span>
+            <div class="content">
+              <div v-for="(item, ii) in section.items" :key="item.id" class="courseware">
+                <span class="coursewareTitle" :title="item.title">{{ item.title }}</span>
+                <button v-if="flagged(details.get(item.id))" class="checks" title="看检查结果" @click="openDetail(item.id)">
+                  <CoursewareChecks :courseware="details.get(item.id)!" compact />
+                </button>
+                <span v-if="othersName(item.id)" class="owner">{{ othersName(item.id) }} 传的</span>
+                <span class="actions">
+                  <VisibleSwitch
+                    v-if="details.get(item.id)"
+                    :id="item.id"
+                    :title="item.title"
+                    :visible="details.get(item.id)!.studentVisible"
+                    @change="(v) => setVisible(item.id, v)"
+                  />
+                  <RouterLink v-slot="{ href }" :to="previewTo(item)" custom>
+                    <n-button size="small" tag="a" :href="href" target="_blank">预览</n-button>
+                  </RouterLink>
+                  <n-button size="small" :loading="uploading && fileTarget?.item?.id === item.id" :disabled="uploading" @click="pickFile({ item })"
+                    >换文件</n-button
+                  >
+                  <n-dropdown trigger="click" :options="moreOptions(section, ii)" @select="(key: string | number) => onMore(key, section, item, ii)">
+                    <n-button size="small" :aria-label="`更多：${item.title}`">更多</n-button>
+                  </n-dropdown>
+                </span>
+              </div>
+              <span v-if="!section.items.length" class="none">还没有</span>
+            </div>
             <n-button
               size="small"
+              class="add"
               :loading="uploading && fileTarget?.section === section"
               :disabled="uploading || section.items.length >= COURSEWARE_MAX_ITEMS"
               @click="pickFile({ section })"
             >
               <template #icon><Icon icon="ph:upload-simple" /></template>
-              上传课件
+              {{ section.items.length ? '再传一个' : '上传课件' }}
             </n-button>
-            <n-button size="small" @click="openPicker(section)">
+          </div>
+
+          <div class="line">
+            <span class="label">题目</span>
+            <div class="content">
+              <ul v-if="section.problems.length" class="problems">
+                <li v-for="(problem, pi) in section.problems" :key="problem.id" class="entry">
+                  <span class="problemId">{{ problem.id }}</span>
+                  <span class="entryTitle" :title="problem.title">{{ problem.title }}</span>
+                  <button class="remove" title="从这一节摘掉" :aria-label="`摘掉 ${problem.id}`" @click="section.problems.splice(pi, 1)">
+                    <Icon icon="ph:x" />
+                  </button>
+                </li>
+              </ul>
+              <span v-else class="none">还没有</span>
+            </div>
+            <n-button size="small" class="add" @click="openPicker(section)">
               <template #icon><Icon icon="ph:list-checks" /></template>
               {{ section.problems.length ? '改题目' : '挂题目' }}
             </n-button>
+          </div>
+
+          <div v-if="lessonOptions.length || section.tutorials.length" class="line">
+            <span class="label">自学课</span>
+            <div class="content">
+              <ul v-if="section.tutorials.length" class="problems">
+                <li v-for="(t, ti) in section.tutorials" :key="t.id" class="entry">
+                  <span class="entryTitle" :title="t.title">{{ splitTitle(t.title).kp }}</span>
+                  <button class="remove" title="从这一节摘掉" :aria-label="`摘掉 ${t.title}`" @click="section.tutorials.splice(ti, 1)">
+                    <Icon icon="ph:x" />
+                  </button>
+                </li>
+              </ul>
+              <span v-else class="none">还没有</span>
+            </div>
             <n-popselect
               v-if="lessonOptions.length"
               multiple
@@ -548,17 +624,16 @@ watch(bookId, load, { immediate: true })
               :options="lessonOptions"
               @update:value="(ids: number[]) => setTutorials(section, ids)"
             >
-              <n-button size="small">
+              <n-button size="small" class="add">
                 <template #icon><Icon icon="ph:student" /></template>
                 {{ section.tutorials.length ? '改自学课' : '挂自学课' }}
               </n-button>
             </n-popselect>
           </div>
-        </div>
-        <n-button size="small" dashed class="addSection" @click="addSection(chapter)">加一节</n-button>
-      </n-card>
+        </section>
+        <n-button dashed @click="addSection(chapter)">加一节</n-button>
+      </main>
     </div>
-    <n-button v-if="chapters.length" dashed class="addChapter" @click="addChapter">加一章</n-button>
   </template>
 
   <ProblemPicker
@@ -601,67 +676,130 @@ watch(bookId, load, { immediate: true })
 </template>
 
 <style scoped>
+.requirements {
+  margin-bottom: 16px;
+}
+.body {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+/* 左边：章 */
 .chapters {
+  position: sticky;
+  top: 16px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 2px;
 }
-.row {
+.chapterButton {
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: v-bind('theme.textColor2');
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+}
+.chapterButton:hover {
+  background: v-bind('theme.hoverColor');
+}
+.chapterButton:focus-visible,
+.remove:focus-visible {
+  outline: 2px solid v-bind('theme.primaryColor');
+  outline-offset: -2px;
+}
+.chapterButton.active {
+  background: v-bind('theme.actionColor');
+  color: v-bind('theme.primaryColor');
+  font-weight: 600;
+}
+.addChapter {
+  margin-top: 8px;
+}
+
+/* 右边：这一章的节，一节一块 */
+.chapter {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.head {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.chapterRow .title {
-  font-weight: 600;
-}
+/* 标题平时就是标题的样子，移上去、点进去才露出输入框的边 */
 .title {
   flex: 1;
   min-width: 0;
+  margin-left: -12px;
+}
+.title:not(:hover, .n-input--focus) {
+  background-color: transparent;
+}
+.title:not(:hover, .n-input--focus) :deep(.n-input__border) {
+  opacity: 0;
+}
+.title :deep(.n-input__input-el) {
+  font-weight: 600;
+}
+.chapterTitle :deep(.n-input__input-el) {
+  font-size: 20px;
+}
+.sectionTitle :deep(.n-input__input-el) {
+  font-size: 17px;
+}
+.pencil {
+  opacity: 0.5;
 }
 .section {
-  margin: 10px 0 0 24px;
-  padding-left: 12px;
-  border-left: 2px solid rgba(128, 128, 128, 0.2);
-}
-.items {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-top: 6px;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 20px 16px;
+  border: 1px solid v-bind('theme.borderColor');
+  border-radius: 10px;
+  background: v-bind('theme.cardColor');
 }
-.item {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  border-radius: 4px;
-  background: rgba(24, 160, 88, 0.1);
-  font-size: 13px;
+.line {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) 112px;
+  gap: 16px;
 }
-.item.problem {
-  background: rgba(32, 128, 240, 0.1);
+.line + .line {
+  padding-top: 10px;
+  border-top: 1px solid v-bind('theme.dividerColor');
 }
-.item.tutorial {
-  background: rgba(240, 160, 32, 0.12);
+.label,
+.none {
+  color: v-bind('theme.textColor3');
+  line-height: 28px;
+}
+.content {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
 }
 .courseware {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  margin-top: 6px;
-  padding: 6px 10px;
-  border-radius: 6px;
-  background: rgba(24, 160, 88, 0.08);
-}
-.fileIcon {
-  flex: none;
-  opacity: 0.6;
+  gap: 6px 10px;
+  width: 100%;
+  min-height: 28px;
 }
 .coursewareTitle {
   min-width: 0;
   overflow: hidden;
+  font-size: 15px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -672,20 +810,104 @@ watch(bookId, load, { immediate: true })
   cursor: pointer;
 }
 .owner {
+  color: v-bind('theme.textColor3');
   font-size: 13px;
-  opacity: 0.6;
 }
-.grow {
-  flex: 1;
+.actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
 }
-.requirements {
-  margin-bottom: 12px;
+
+/* 定宽多列：题号一列列对齐 */
+.problems {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 0 20px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
-.addSection {
-  margin: 10px 0 0 24px;
+.entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 28px;
 }
-.addChapter {
-  margin-top: 12px;
+.problemId {
+  flex: none;
+  min-width: 2.8em;
+  color: v-bind('theme.textColor3');
+  font-variant-numeric: tabular-nums;
+}
+.entryTitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.remove {
+  display: inline-flex;
+  flex: none;
+  padding: 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: v-bind('theme.textColor3');
+  cursor: pointer;
+}
+.remove:hover {
+  background: v-bind('theme.hoverColor');
+  color: v-bind('theme.errorColor');
+}
+
+/* 窄屏：章横过来，左右滑 */
+@media (max-width: 900px) {
+  .body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .chapters {
+    position: static;
+    flex-direction: row;
+    align-items: center;
+    overflow-x: auto;
+  }
+  .chapterButton {
+    flex: none;
+    max-width: 220px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .addChapter {
+    margin-top: 0;
+  }
+  .head {
+    flex-wrap: wrap;
+  }
+  .title {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+  .section {
+    padding: 12px;
+  }
+  .line {
+    grid-template-columns: minmax(0, 1fr) 112px;
+    gap: 4px 12px;
+  }
+  .content {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+  .actions {
+    margin-left: 0;
+  }
 }
 .paste {
   display: grid;
